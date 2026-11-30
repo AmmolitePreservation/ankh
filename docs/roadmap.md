@@ -19,7 +19,7 @@ World of Warcraft Classic is the first game through the login model and EverQues
 - The plugins live in two repositories: `ankh-plugins` (public: the loader, the shared source and the plugins that know no online game) and a private one that carries it as a submodule and adds every online game. Layout in both: `core/`, `plugins/` (written once, for every game), `games/<game>/` (settings, the game's handlers for a plugin, the rare plugin only it needs). World of Warcraft, Motor City Online, Asheron's Call and Dungeons & Dragons Online build and run from it.
 - Every plugin of a game is an Ammolite package of its own, `<game>-<plugin>`, beside the game's loader, `<game>-loader`. The packages a game cannot run without are required and install with it; every other one installs when the player ticks it.
 - Exit: each game installs from its packages through Ankh and plays as before. Done for all four: each was updated through Ankh from the per-plugin packages, which removed the old tool packages' files, and started from its Ankh folder with the installed plugins loaded.
-- Found on the way, still open: a failed install, update or plugin change leaves no message while an update is still on offer (the offer's text takes the status line). A fresh World of Warcraft install crashed at its first start on some PCs; the game's part of `stability-guard` fixes it.
+- Found on the way: a fresh World of Warcraft install crashed at its first start on some PCs; the game's part of `stability-guard` fixes it.
 
 ## Phase 1: accounts on Ammolite
 
