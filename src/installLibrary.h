@@ -50,3 +50,6 @@ std::optional<Receipt> readReceipt(const QString& folder, QString& problem);
 LibraryScan scanLibrary(const QString& root, const QStringList& rememberedFolders);
 const Receipt* receiptForClient(const QList<Receipt>& receipts, const QString& clientName);
 const Receipt* receiptForAttached(const QList<Receipt>& receipts, const QString& game, const QString& variant);
+// A note left by the last install, update or start comes before the game's own state, so an update on offer or a
+// problem with the install never hides why the last attempt failed.
+QString statusLine(const QString& note, const QString& state);

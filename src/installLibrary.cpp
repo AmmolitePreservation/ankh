@@ -282,3 +282,14 @@ const Receipt* receiptForClient(const QList<Receipt>& receipts, const QString& c
   }
   return nullptr;
 }
+
+QString statusLine(const QString& note, const QString& state)
+{
+  if (note.isEmpty()) {
+    return state;
+  }
+  if (state.isEmpty()) {
+    return note;
+  }
+  return note + QLatin1Char(' ') + state;
+}

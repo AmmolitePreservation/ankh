@@ -229,6 +229,16 @@ private slots:
     QVERIFY(scan.receipts.isEmpty() && scan.problems.isEmpty());
   }
 
+  void statusLineKeepsTheLastNoteBeforeTheGamesState()
+  {
+    const QString note = QStringLiteral("Could not update: the disk is full.");
+    const QString offer = QStringLiteral("Update available: Login 2026.11.26-68a28bd");
+    QCOMPARE(statusLine(note, offer), QStringLiteral("Could not update: the disk is full. Update available: Login 2026.11.26-68a28bd"));
+    QCOMPARE(statusLine(QString(), offer), offer);
+    QCOMPARE(statusLine(note, QString()), note);
+    QCOMPARE(statusLine(QString(), QString()), QString());
+  }
+
   void rememberedInstallsOutsideTheLibraryAreFoundOnce()
   {
     QTemporaryDir library;
