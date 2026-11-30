@@ -643,9 +643,10 @@ void MainWindow::refreshInstallState()
       for (const QString& name : update->removed) {
         changes.append(QStringLiteral("%1 removed").arg(name));
       }
-      gamePage->setInstallState(InstallState::updateAvailable, QStringLiteral("Update available: %1").arg(changes.join(QStringLiteral(", "))));
+      gamePage->setInstallState(InstallState::updateAvailable,
+        statusLine(installNotes.value(shownGame.id), QStringLiteral("Update available: %1").arg(changes.join(QStringLiteral(", ")))));
     } else {
-      gamePage->setInstallState(InstallState::installed, problem.isEmpty() ? installNotes.value(shownGame.id) : problem);
+      gamePage->setInstallState(InstallState::installed, statusLine(installNotes.value(shownGame.id), problem));
     }
     return;
   }
