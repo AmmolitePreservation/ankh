@@ -54,7 +54,7 @@ done, partial, missing, n/a; "owner" where the owner's decision comes first. Fro
 | A1 | done | done | done | done | done: made by Ammolite at the first good login |
 | A2 | done | done | done | done | done: Pyreal allows 100 and the character screen holds every one (2026-11-26) |
 | A3 | done (50 at once, 2026-11-13) | done (84 at once, 2026-11-13) | done (18 at once, each its own persona, with the lock on the persona, 2026-11-23) | partial: the 64 at once is owed (4 proven) | partial: two sessions on one account proven; the 54 at once is owed |
-| A4 | done | done | done | done (never needed) | owner |
+| A4 | done | done | done | done (never needed) | done: claimed logins merge into the player's account through Ammolite and return (moves refused while a character is in the world); chromaticrook's Kaehrabet merged into BethanyValkyrie's account 2026-11-30 |
 | A5 | done | done | done | done | done |
 | C1 | done | done | done | done | done: a scroll bar and the wheel reach every character (2026-11-26) |
 | C2 | done | done | done | done | done: name search as you type; Filter with heritage, gender and level range from Pyreal; search only on community servers (2026-11-26) |
