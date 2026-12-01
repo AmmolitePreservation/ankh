@@ -53,7 +53,7 @@ done, partial, missing, n/a; "owner" where the owner's decision comes first. Fro
 | L6 | done: the client logs in only with keys Ammolite gives; the owner's own accounts keep their passwords until their move | done | done | done | done: Pyreal's ACE checks every password login with Ammolite (2026-11-25) |
 | A1 | done | done | done | done | done: made by Ammolite at the first good login |
 | A2 | done | done | done | done | done: Pyreal allows 100 and the character screen holds every one (2026-11-26) |
-| A3 | done (50 at once, 2026-11-13) | done (84 at once, 2026-11-13) | done (18 at once, each its own persona, with the lock on the persona, 2026-11-23) | partial: the 64 at once is owed (4 proven) | partial: two sessions on one account proven; the 54 at once is owed |
+| A3 | done (50 at once, 2026-11-13) | done (84 at once, 2026-11-13) | done (18 at once, each its own persona, with the lock on the persona, 2026-11-23) | partial: the 64 at once is owed (4 proven) | done (54 at once on one account in the world, held 10 minutes with no session dropped, 2026-12-01; on onyx's 8 GB card at renderSize 1280x720 with High detail, background 5 frames a second and memory-trim, since each client takes 150-180 MB of graphics memory at 1920x1080) |
 | A4 | done | done | done | done (never needed) | done: claimed logins merge into the player's account through Ammolite and return (moves refused while a character is in the world); chromaticrook's Kaehrabet merged into BethanyValkyrie's account 2026-11-30 |
 | A5 | done | done | done | done | done |
 | C1 | done | done | done | done | done: a scroll bar and the wheel reach every character (2026-11-26) |
