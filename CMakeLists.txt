@@ -156,6 +156,11 @@ qt_add_resources(pluginsPaneTest pluginsPaneGlyphs PREFIX "/" FILES ${glyphFiles
 target_include_directories(pluginsPaneTest PRIVATE src)
 target_link_libraries(pluginsPaneTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)
 add_test(NAME pluginsPane COMMAND pluginsPaneTest)
+qt_add_executable(gamePageTest tests/gamePageTest.cpp src/gamePage.cpp src/pluginsPane.cpp src/palette.cpp src/icons.cpp src/gameCatalog.cpp src/fatal.cpp)
+qt_add_resources(gamePageTest gamePageGlyphs PREFIX "/" FILES ${glyphFiles})
+target_include_directories(gamePageTest PRIVATE src)
+target_link_libraries(gamePageTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets Qt6::Svg)
+add_test(NAME gamePage COMMAND gamePageTest)
 set_tests_properties(pluginsPane PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 qt_add_executable(gameLoginStoreTest tests/gameLoginStoreTest.cpp src/gameLoginStore.cpp src/credentialStore.cpp src/fatal.cpp)
