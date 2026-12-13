@@ -176,6 +176,12 @@ target_link_libraries(communityServersTest PRIVATE Qt6::Test Qt6::Core)
 target_compile_definitions(communityServersTest PRIVATE "ANKH_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
 add_test(NAME communityServers COMMAND communityServersTest)
 
+qt_add_executable(communityServerFeedTest tests/communityServerFeedTest.cpp src/communityServerFeed.cpp src/communityServers.cpp src/fatal.cpp)
+target_include_directories(communityServerFeedTest PRIVATE src)
+target_link_libraries(communityServerFeedTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)
+target_compile_definitions(communityServerFeedTest PRIVATE "ANKH_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
+add_test(NAME communityServerFeed COMMAND communityServerFeedTest)
+
 qt_add_executable(turbineLauncherTest tests/turbineLauncherTest.cpp src/turbineLauncher.cpp)
 target_include_directories(turbineLauncherTest PRIVATE src)
 target_link_libraries(turbineLauncherTest PRIVATE Qt6::Test Qt6::Network Qt6::Xml Qt6::Widgets)

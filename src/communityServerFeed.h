@@ -21,6 +21,8 @@ public:
   QDateTime fetchedAt(const CommunityServerSource& source) const;
   QString lastProblem(const CommunityServerSource& source) const;
   bool isFetching(const CommunityServerSource& source) const;
+  // Due for an automatic refresh: no copy or an old one, and no failed refresh in the last few minutes. A player's own
+  // refresh does not wait.
   bool isStale(const CommunityServerSource& source) const;
   void refresh(const CommunityServerSource& source);
 
@@ -32,5 +34,6 @@ private:
 
   QNetworkAccessManager* network;
   QHash<QString, QString> problems;
+  QHash<QString, QDateTime> failedAt;
   QSet<QString> fetching;
 };

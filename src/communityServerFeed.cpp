@@ -14,6 +14,7 @@
 namespace {
 
 const qint64 refreshSeconds = 6 * 60 * 60;
+const qint64 retrySeconds = 10 * 60;
 const qint64 listSizeLimit = 4 * 1024 * 1024;
 
 }
@@ -59,8 +60,13 @@ bool CommunityServerFeed::isFetching(const CommunityServerSource& source) const
 
 bool CommunityServerFeed::isStale(const CommunityServerSource& source) const
 {
+  const QDateTime now = QDateTime::currentDateTime();
+  const QDateTime failed = failedAt.value(source.fileName);
+  if (failed.isValid() && failed.secsTo(now) < retrySeconds) {
+    return false;
+  }
   const QDateTime fetched = fetchedAt(source);
-  return !fetched.isValid() || fetched.secsTo(QDateTime::currentDateTime()) > refreshSeconds;
+  return !fetched.isValid() || fetched.secsTo(now) > refreshSeconds;
 }
 
 void CommunityServerFeed::refresh(const CommunityServerSource& source)
@@ -99,8 +105,10 @@ void CommunityServerFeed::refresh(const CommunityServerSource& source)
     }
     if (problem.isEmpty()) {
       problems.remove(kept.fileName);
+      failedAt.remove(kept.fileName);
     } else {
       problems.insert(kept.fileName, problem);
+      failedAt.insert(kept.fileName, QDateTime::currentDateTime());
     }
     emit changed(kept.fileName);
   });
