@@ -815,6 +815,48 @@ private slots:
     QCOMPARE(QFileInfo(folder.filePath(QStringLiteral("Game.exe"))).size(), qint64(200));
   }
 
+  void anUpdateThatMovesAPackagesFilesRemovesTheFolderItEmptied()
+  {
+    FakeFileServer server;
+    serveEverything(server);
+    QTemporaryDir library;
+    const Receipt first = installNested(server, library.path());
+    const QDir folder(first.folder);
+    QVERIFY(QFileInfo::exists(folder.filePath(QStringLiteral("Alpha/ankh-plugins/login.dll"))));
+
+    QString problem;
+    const std::optional<InstallPlan> plan = planUpdate(alpha(), {nestedClientPackage(server), pluginPackage(server)}, first, problem);
+    QVERIFY2(plan.has_value(), qPrintable(problem));
+    InstallJob job(*plan, server.url(), QStringLiteral("t"), QStringLiteral("2026.11.14.1200"));
+    Outcome outcome;
+    run(job, outcome);
+    QVERIFY2(outcome.isDone, qPrintable(outcome.failure));
+    QVERIFY(!QFileInfo::exists(folder.filePath(QStringLiteral("Alpha/ankh-plugins"))));
+    QCOMPARE(QFileInfo(folder.filePath(QStringLiteral("ankh-plugins/login.dll"))).size(), qint64(1100));
+    QCOMPARE(QFileInfo(folder.filePath(QStringLiteral("Alpha/Game.exe"))).size(), qint64(200));
+  }
+
+  void anUpdateThatMovesAPackagesFilesKeepsAFolderHoldingThePlayersFiles()
+  {
+    FakeFileServer server;
+    serveEverything(server);
+    QTemporaryDir library;
+    const Receipt first = installNested(server, library.path());
+    const QDir folder(first.folder);
+    writeFile(folder.filePath(QStringLiteral("Alpha/ankh-plugins/notes.txt")), "the player's own");
+
+    QString problem;
+    const std::optional<InstallPlan> plan = planUpdate(alpha(), {nestedClientPackage(server), pluginPackage(server)}, first, problem);
+    QVERIFY2(plan.has_value(), qPrintable(problem));
+    InstallJob job(*plan, server.url(), QStringLiteral("t"), QStringLiteral("2026.11.14.1200"));
+    Outcome outcome;
+    run(job, outcome);
+    QVERIFY2(outcome.isDone, qPrintable(outcome.failure));
+    QVERIFY(!QFileInfo::exists(folder.filePath(QStringLiteral("Alpha/ankh-plugins/login.dll"))));
+    QCOMPARE(contentOf(folder.filePath(QStringLiteral("Alpha/ankh-plugins/notes.txt"))), QByteArray("the player's own"));
+    QCOMPARE(QFileInfo(folder.filePath(QStringLiteral("ankh-plugins/login.dll"))).size(), qint64(1100));
+  }
+
   void removingAPluginRemovesTheFoldersItLeftEmptyButNotOnesHoldingThePlayersFiles()
   {
     FakeFileServer server;
