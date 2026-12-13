@@ -61,6 +61,8 @@ qt_add_executable(ankh WIN32
   src/installJob.cpp
   src/installSheet.cpp
   src/gameLoginStore.cpp
+  src/communityServerFeed.cpp
+  src/communityServers.cpp
   src/gameLoginDialog.cpp
   src/turbineLauncher.cpp
   src/mainWindow.cpp
@@ -167,6 +169,18 @@ qt_add_executable(gameLoginStoreTest tests/gameLoginStoreTest.cpp src/gameLoginS
 target_include_directories(gameLoginStoreTest PRIVATE src)
 target_link_libraries(gameLoginStoreTest PRIVATE Qt6::Test Qt6::Widgets advapi32)
 add_test(NAME gameLoginStore COMMAND gameLoginStoreTest)
+
+qt_add_executable(communityServersTest tests/communityServersTest.cpp src/communityServers.cpp)
+target_include_directories(communityServersTest PRIVATE src)
+target_link_libraries(communityServersTest PRIVATE Qt6::Test Qt6::Core)
+target_compile_definitions(communityServersTest PRIVATE "ANKH_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
+add_test(NAME communityServers COMMAND communityServersTest)
+
+qt_add_executable(communityServerFeedTest tests/communityServerFeedTest.cpp src/communityServerFeed.cpp src/communityServers.cpp src/fatal.cpp)
+target_include_directories(communityServerFeedTest PRIVATE src)
+target_link_libraries(communityServerFeedTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)
+target_compile_definitions(communityServerFeedTest PRIVATE "ANKH_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
+add_test(NAME communityServerFeed COMMAND communityServerFeedTest)
 
 qt_add_executable(turbineLauncherTest tests/turbineLauncherTest.cpp src/turbineLauncher.cpp)
 target_include_directories(turbineLauncherTest PRIVATE src)

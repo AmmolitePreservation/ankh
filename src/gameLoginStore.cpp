@@ -31,6 +31,14 @@ GameLoginStore::GameLoginStore(const QString& game, const QString& variant)
 {
 }
 
+GameLoginStore::GameLoginStore(const QString& game, const QString& variant, const QString& server)
+  : prefix(root + escaped(game) + QLatin1Char('/') + escaped(variant) + QLatin1Char('/') + escaped(server) + QLatin1Char('/'))
+{
+  if (server.isEmpty()) {
+    fatal(QStringLiteral("A community server's logins need the server's name."));
+  }
+}
+
 QString GameLoginStore::targetFor(const QString& username) const
 {
   return prefix + escaped(username);

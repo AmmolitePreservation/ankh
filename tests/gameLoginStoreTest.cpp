@@ -3,6 +3,10 @@
 #include <QUuid>
 #include <QtTest>
 
+#define NOMINMAX
+#include <windows.h>
+#include <wincred.h>
+
 class GameLoginStoreTest : public QObject {
   Q_OBJECT
 
@@ -40,6 +44,27 @@ private slots:
     QCOMPARE(store.usernames(), QStringList{QStringLiteral("Alpha")});
     QCOMPARE(otherEdition.usernames(), QStringList{QStringLiteral("elsewhere")});
     otherEdition.remove(QStringLiteral("elsewhere"));
+  }
+
+  void aServersLoginsLiveUnderTheTargetTheGameReads()
+  {
+    const GameLoginStore server(game, QStringLiteral("live"), QStringLiteral("Odd/Server*1%"));
+    const GameLoginStore otherServer(game, QStringLiteral("live"), QStringLiteral("Second"));
+    server.save(QStringLiteral("acct"), QStringLiteral("p@ss"));
+    otherServer.save(QStringLiteral("someone"), QStringLiteral("x"));
+    const std::wstring target = (QStringLiteral("Ankh/AmmolitePreservation/gameLogin/") + game
+      + QStringLiteral("/live/Odd%2FServer%2A1%25/acct")).toStdWString();
+    PCREDENTIALW credential = nullptr;
+    QVERIFY(CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &credential));
+    QCOMPARE(QString::fromWCharArray(credential->UserName), QStringLiteral("acct"));
+    QCOMPARE(QByteArray(reinterpret_cast<const char*>(credential->CredentialBlob), static_cast<int>(credential->CredentialBlobSize)),
+      QByteArray("p@ss"));
+    CredFree(credential);
+    QCOMPARE(server.usernames(), QStringList{QStringLiteral("acct")});
+    QCOMPARE(otherServer.usernames(), QStringList{QStringLiteral("someone")});
+    server.remove(QStringLiteral("acct"));
+    otherServer.remove(QStringLiteral("someone"));
+    QVERIFY(server.usernames().isEmpty());
   }
 
   void aNameWithSlashesOrStarsStaysItself()

@@ -85,6 +85,9 @@ private:
   void startUpdate(const Game& game);
   void startAttach(const Game& game);
   void refreshAttachedChoices();
+  void refreshCommunityChoices();
+  void writeCommunityFile(const Game& game, const struct CommunityServerSource& source);
+  void startCommunityGame(const Game& game, const QString& server, const QString& username);
   void startLaunch(const Game& game, const QString& world, const QString& username);
   void startMuseumGame(const Game& game);
   void startMuseumProcess(const Game& game, const QString& program, const QString& launchGrant);
@@ -133,6 +136,7 @@ private:
   Game shownGame{};
   InstallJob* installJob = nullptr;
   class TurbineLauncher* launcher = nullptr;
+  class CommunityServerFeed* communityFeed = nullptr;
   QMap<QString, QStringList> attachedWorlds;
   QMap<QString, QString> attachedWorldProblems;
   QString launchingGameId;

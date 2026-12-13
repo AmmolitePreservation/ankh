@@ -77,6 +77,9 @@ GamePage::GamePage(QWidget* parent)
     realmChoice(new QComboBox(this)),
     accountChoice(new QComboBox(this)),
     manageAccounts(new QPushButton(QStringLiteral("Manage accounts"), this)),
+    communityRow(new QWidget(this)),
+    communityNote(makeLabel(QString(), "secondary", this)),
+    refreshServers(new QPushButton(QStringLiteral("Refresh servers"), this)),
     launchSettingsToggle(new QPushButton(QStringLiteral("More launch settings"), this)),
     launchSettingsNote(makeLabel(QStringLiteral("No additional launch settings for this release."), "secondary", this)),
     installedSection(new QWidget(this)),
@@ -117,8 +120,13 @@ GamePage::GamePage(QWidget* parent)
   manageAccounts->setProperty("link", true);
   manageAccounts->setProperty("underlined", true);
   connect(manageAccounts, &QPushButton::clicked, this, [this] { emit manageLoginsRequested(game); });
+  refreshServers->setProperty("link", true);
+  refreshServers->setProperty("underlined", true);
+  refreshServers->setAccessibleName(QStringLiteral("Refresh community servers"));
+  connect(refreshServers, &QPushButton::clicked, this, [this] { emit communityRefreshRequested(game); });
   connect(realmChoice, &QComboBox::currentIndexChanged, this, [this] {
-    if (!isFillingChoices && game.isAttached && realmChoice->isEnabled()) {
+    if (!isFillingChoices && (game.isAttached || hasCommunityServers) && realmChoice->isEnabled()) {
+      showAccountRow();
       emit realmChosen(game, realmChoice->currentText());
     }
   });
@@ -168,6 +176,12 @@ GamePage::GamePage(QWidget* parent)
   launchLayout->addWidget(realmChoice, 1, 0);
   launchLayout->addWidget(accountChoice, 1, 1);
   launchLayout->addWidget(manageAccounts, 2, 1, Qt::AlignLeft);
+  auto* communityLayout = new QHBoxLayout(communityRow);
+  communityLayout->setContentsMargins(0, 0, 0, 0);
+  communityLayout->setSpacing(12);
+  communityLayout->addWidget(communityNote, 1);
+  communityLayout->addWidget(refreshServers, 0, Qt::AlignTop);
+  launchLayout->addWidget(communityRow, 3, 0, 1, 2);
   launchLayout->setColumnStretch(0, 1);
   launchLayout->setColumnStretch(1, 1);
 
@@ -294,7 +308,7 @@ GamePage::GamePage(QWidget* parent)
     refreshIcons();
   });
   connect(accountChoice, &QComboBox::currentIndexChanged, this, [this] {
-    if (!isFillingChoices && game.isAttached && accountChoice->isEnabled()) {
+    if (!isFillingChoices && (game.isAttached || isCommunityServerChosen()) && accountChoice->isEnabled()) {
       emit accountChosen(game, accountChoice->currentText());
     }
     updateStatus();
@@ -371,10 +385,16 @@ void GamePage::updateStatus()
       upToDateLabel->setToolTip(installProblem);
     }
     statusDetail->setText(!launchStatus.isEmpty() ? launchStatus : !installDetail.isEmpty() ? installDetail
-      : game.isAttached ? QStringLiteral("%1 %2 %3").arg(realmChoice->currentText(), QString(QChar(0x00B7)), accountChoice->currentText())
-      : realmChoice->currentText());
+      : game.isAttached || isCommunityServerChosen()
+        ? QStringLiteral("%1 %2 %3").arg(realmChoice->currentText(), QString(QChar(0x00B7)), accountChoice->currentText())
+        : realmChoice->currentText());
     primaryButton->setText(QStringLiteral("  Play"));
-    if (!game.isAttached) {
+    if (!game.isAttached && isCommunityServerChosen()) {
+      primaryButton->setEnabled(!game.executable.isEmpty() && accountChoice->isEnabled() && launchStatus.isEmpty());
+      if (!accountChoice->isEnabled()) {
+        primaryButton->setToolTip(QStringLiteral("Add a login for %1 under Manage accounts first.").arg(realmChoice->currentText()));
+      }
+    } else if (!game.isAttached) {
       primaryButton->setEnabled(!game.executable.isEmpty() && launchStatus.isEmpty());
       if (game.executable.isEmpty()) {
         primaryButton->setToolTip(QStringLiteral("Ankh cannot start this game yet."));
@@ -543,6 +563,36 @@ void GamePage::setLocalLogins(const QStringList& usernames, const QString& selec
   updateStatus();
 }
 
+void GamePage::setCommunityServers(const QStringList& servers, const QString& selected, const QString& note)
+{
+  hasCommunityServers = true;
+  isFillingChoices = true;
+  realmChoice->clear();
+  realmChoice->addItem(game.worldName);
+  realmChoice->addItems(servers);
+  const int index = realmChoice->findText(selected);
+  realmChoice->setCurrentIndex(index < 0 ? 0 : index);
+  realmChoice->setEnabled(true);
+  isFillingChoices = false;
+  communityNote->setText(note);
+  communityRow->setVisible(true);
+  showAccountRow();
+  updateStatus();
+}
+
+bool GamePage::isCommunityServerChosen() const
+{
+  return hasCommunityServers && realmChoice->currentIndex() > 0;
+}
+
+void GamePage::showAccountRow()
+{
+  const bool isShown = game.isAttached || isCommunityServerChosen();
+  accountLabel->setVisible(isShown);
+  accountChoice->setVisible(isShown);
+  manageAccounts->setVisible(isShown);
+}
+
 void GamePage::showLaunchStatus(const QString& text)
 {
   launchStatus = text;
@@ -629,10 +679,11 @@ void GamePage::showGame(const Game& newGame)
   accountChoice->setEnabled(false);
   isFillingChoices = false;
   launchStatus.clear();
-  // A museum world holds one account for the player, made at their first Play, so only an attached game has logins to choose.
-  accountLabel->setVisible(game.isAttached);
-  accountChoice->setVisible(game.isAttached);
-  manageAccounts->setVisible(game.isAttached);
+  hasCommunityServers = false;
+  communityRow->setVisible(false);
+  // A museum world holds one account for the player, made at their first Play, so only an attached game or a community
+  // server has logins to choose.
+  showAccountRow();
   manageAccounts->setEnabled(true);
   manageAccounts->setToolTip(QStringLiteral("Logins for this game, kept on this computer."));
   showDownloads();
