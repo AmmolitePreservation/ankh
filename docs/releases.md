@@ -16,10 +16,10 @@ The tag carries no zone letter, so the time is UTC by rule: the workflow compute
 ## Flow
 
 1. Work lands on `claude`. When it is tested, a claude-to-main pull request is merged.
-2. A merge to `main` releases automatically when it changes a shipped path:
-   - `src/`
-   - `assets/`
-   - `CMakeLists.txt`, `cmake/`, and the packaging scripts
+2. A merge to `main` releases automatically when it changes a path the build or its tests use (the `paths` list of `.github/workflows/release.yml`):
+   - `src/`, `assets/`, `installer/`, `licenses/`
+   - `tests/`
+   - `CMakeLists.txt`, `build.ps1`, `package.ps1`, `test.ps1`, `release.ps1` and `tools/signRelease.ps1`
 
    A merge that touches only `docs/`, workflows, or other repo files makes no release.
 3. The workflow (`.github/workflows/release.yml`) takes the current UTC version, builds and packages with `package.ps1` (Qt installed with a pinned aqtinstall, Inno Setup installed from a pinned, hash-checked download), runs the signature tests, signs the manifest with `tools/signRelease.ps1`, then creates the tag and the release. Qt's LGPL text ships in the application's Attributions page.
