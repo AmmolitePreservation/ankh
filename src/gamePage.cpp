@@ -366,11 +366,11 @@ void GamePage::updateStatus()
   upToDateLabel->setToolTip(QString());
   switch (installState) {
   case InstallState::installed:
-    if (!installDetail.isEmpty()) {
-      upToDateLabel->setText(installDetail);
-      upToDateLabel->setToolTip(installDetail);
+    if (!installProblem.isEmpty()) {
+      upToDateLabel->setText(installProblem);
+      upToDateLabel->setToolTip(installProblem);
     }
-    statusDetail->setText(!launchStatus.isEmpty() ? launchStatus
+    statusDetail->setText(!launchStatus.isEmpty() ? launchStatus : !installDetail.isEmpty() ? installDetail
       : game.isAttached ? QStringLiteral("%1 %2 %3").arg(realmChoice->currentText(), QString(QChar(0x00B7)), accountChoice->currentText())
       : realmChoice->currentText());
     primaryButton->setText(QStringLiteral("  Play"));
@@ -424,6 +424,15 @@ void GamePage::setInstallState(InstallState state, const QString& detail)
 {
   installState = state;
   installDetail = detail;
+  installProblem.clear();
+  updateStatus();
+}
+
+void GamePage::setInstalled(const QString& note, const QString& problem)
+{
+  installState = InstallState::installed;
+  installDetail = note;
+  installProblem = problem;
   updateStatus();
 }
 

@@ -27,6 +27,9 @@ public:
   void refreshGame(const Game& game);
   void setPackages(const QList<Package>& packages);
   void setInstallState(InstallState state, const QString& detail);
+  // An installed game: the note of the last install, update, plugin change or start goes on the status line; a problem
+  // with the install itself replaces Up to date in the installed client section.
+  void setInstalled(const QString& note, const QString& problem);
   void showInstallProgress(const QString& text, qint64 done, qint64 total);
   // What the Plugins tab shows: whether the game is installed, its installed plugins, and why plugins cannot change now.
   void setPluginState(bool isInstalled, const QStringList& installedNames, const QString& busyReason);
@@ -103,6 +106,7 @@ private:
   QPushButton* primaryButton;
   InstallState installState = InstallState::notInstalled;
   QString installDetail;
+  QString installProblem;
   QString launchStatus;
   bool isFillingChoices = false;
 };

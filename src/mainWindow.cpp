@@ -646,7 +646,7 @@ void MainWindow::refreshInstallState()
       gamePage->setInstallState(InstallState::updateAvailable,
         statusLine(installNotes.value(shownGame.id), QStringLiteral("Update available: %1").arg(changes.join(QStringLiteral(", ")))));
     } else {
-      gamePage->setInstallState(InstallState::installed, statusLine(installNotes.value(shownGame.id), problem));
+      gamePage->setInstalled(installNotes.value(shownGame.id), problem);
     }
     return;
   }
@@ -832,7 +832,7 @@ void MainWindow::startPluginChange(const Game& game, const QStringList& optional
   QString problem;
   const std::optional<InstallPlan> plan = planPluginChange(game, packages, *receipt, optionalPluginNames, problem);
   if (!plan) {
-    gamePage->setInstallState(InstallState::installed, problem.isEmpty() ? QStringLiteral("Nothing to change.") : problem);
+    gamePage->setInstalled(problem.isEmpty() ? QStringLiteral("Nothing to change.") : problem, QString());
     return;
   }
   runPlan(game, *plan);
@@ -847,7 +847,7 @@ void MainWindow::startUpdate(const Game& game)
   QString problem;
   const std::optional<InstallPlan> plan = planUpdate(game, packages, *receipt, problem);
   if (!plan) {
-    gamePage->setInstallState(InstallState::installed, problem);
+    gamePage->setInstalled(problem, QString());
     return;
   }
   runPlan(game, *plan);
