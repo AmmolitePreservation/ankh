@@ -4,6 +4,8 @@
 #include "appVersion.h"
 #include "captionButton.h"
 #include "cleanStart.h"
+#include "communityServerFeed.h"
+#include "communityServers.h"
 #include "edgeGrain.h"
 #include "fatal.h"
 #include "gameCatalog.h"
@@ -36,7 +38,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QNetworkAccessManager>
+#include <QLocale>
 #include <QProcess>
+#include <QSaveFile>
+#include <QUrl>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QStackedWidget>
@@ -262,15 +267,40 @@ MainWindow::MainWindow()
   connect(gamePage, &GamePage::pluginsApplyRequested, this, &MainWindow::startPluginChange);
   connect(gamePage, &GamePage::launchRequested, this, &MainWindow::startLaunch);
   connect(gamePage, &GamePage::manageLoginsRequested, this, [this](const Game& game) {
+    if (!game.isAttached && gamePage->isCommunityServerChosen()) {
+      GameLoginDialog dialog(game, gamePage->selectedRealm(), this);
+      dialog.exec();
+      refreshCommunityChoices();
+      return;
+    }
     GameLoginDialog dialog(game, this);
     dialog.exec();
     refreshAttachedChoices();
   });
   connect(gamePage, &GamePage::realmChosen, this, [this](const Game& game, const QString& world) {
-    settings.setValue(QStringLiteral("attached/%1/world").arg(game.id), world);
+    if (game.isAttached) {
+      settings.setValue(QStringLiteral("attached/%1/world").arg(game.id), world);
+      return;
+    }
+    settings.setValue(QStringLiteral("community/%1/server").arg(game.id), world);
+    refreshCommunityChoices();
   });
   connect(gamePage, &GamePage::accountChosen, this, [this](const Game& game, const QString& username) {
-    settings.setValue(QStringLiteral("attached/%1/account").arg(game.id), username);
+    if (game.isAttached) {
+      settings.setValue(QStringLiteral("attached/%1/account").arg(game.id), username);
+      return;
+    }
+    settings.setValue(QStringLiteral("community/%1/accounts/%2").arg(game.id,
+      QString::fromLatin1(QUrl::toPercentEncoding(gamePage->selectedRealm()))), username);
+  });
+  communityFeed = new CommunityServerFeed(new QNetworkAccessManager(this), this);
+  connect(communityFeed, &CommunityServerFeed::changed, this, [this] { refreshCommunityChoices(); });
+  connect(gamePage, &GamePage::communityRefreshRequested, this, [this](const Game& game) {
+    const CommunityServerSource* source = communityServerSourceFor(game.title, game.variant);
+    if (source != nullptr) {
+      communityFeed->refresh(*source);
+      refreshCommunityChoices();
+    }
   });
   launcher = new TurbineLauncher(new QNetworkAccessManager(this), this);
   connect(launcher, &TurbineLauncher::worldsListed, this, [this](const QList<TurbineWorld>& worlds) {
@@ -622,6 +652,7 @@ void MainWindow::refreshInstallState()
   }
   refreshPluginState();
   refreshAttachedChoices();
+  refreshCommunityChoices();
   if (installJob != nullptr) {
     if (shownGame.id == installingGameId) {
       gamePage->setInstallState(InstallState::installing, installStepText);
@@ -734,6 +765,108 @@ void MainWindow::refreshAttachedChoices()
     settings.value(QStringLiteral("attached/%1/account").arg(shownGame.id)).toString());
 }
 
+void MainWindow::refreshCommunityChoices()
+{
+  if (shownGame.id.isEmpty() || shownGame.isAttached) {
+    return;
+  }
+  const CommunityServerSource* source = communityServerSourceFor(shownGame.title, shownGame.variant);
+  if (source == nullptr || receiptFor(shownGame) == nullptr) {
+    return;
+  }
+  if (communityFeed->isStale(*source)) {
+    communityFeed->refresh(*source);
+  }
+  writeCommunityFile(shownGame, *source);
+  const QByteArray document = communityFeed->document(*source);
+  QStringList names;
+  if (!document.isEmpty()) {
+    for (const CommunityServer& server : parseCommunityServers(document, source->emulator).servers) {
+      if (server.name.compare(shownGame.worldName, Qt::CaseInsensitive) != 0) {
+        names.append(server.name);
+      }
+    }
+  }
+  const QString fetched = QLocale().toString(communityFeed->fetchedAt(*source), QLocale::ShortFormat);
+  const QString problem = communityFeed->lastProblem(*source);
+  QString note;
+  if (document.isEmpty()) {
+    note = !problem.isEmpty() ? QStringLiteral("Could not fetch the community server list: %1.").arg(problem)
+      : QStringLiteral("Fetching the community server list...");
+  } else if (!problem.isEmpty()) {
+    note = QStringLiteral("Could not refresh the community server list: %1. Showing the copy from %2.").arg(problem, fetched);
+  } else {
+    note = QStringLiteral("%1 community servers, from the community's list as of %2.").arg(names.size()).arg(fetched);
+  }
+  gamePage->setCommunityServers(names, settings.value(QStringLiteral("community/%1/server").arg(shownGame.id)).toString(), note);
+  if (gamePage->isCommunityServerChosen()) {
+    const QString server = gamePage->selectedRealm();
+    gamePage->setLocalLogins(GameLoginStore(shownGame.title, shownGame.variant, server).usernames(),
+      settings.value(QStringLiteral("community/%1/accounts/%2").arg(shownGame.id, QString::fromLatin1(QUrl::toPercentEncoding(server)))).toString());
+  }
+}
+
+// The game's login plugin reads the list from its own folder; a game started without Ankh then knows the same servers.
+void MainWindow::writeCommunityFile(const Game& game, const CommunityServerSource& source)
+{
+  const Receipt* receipt = receiptFor(game);
+  const QByteArray document = communityFeed->document(source);
+  if (receipt == nullptr || document.isEmpty()) {
+    return;
+  }
+  const QString path = QDir(receipt->folder).filePath(QStringLiteral("ankh-plugins/") + source.fileName);
+  QFile existing(path);
+  if (existing.exists() && existing.open(QIODevice::ReadOnly) && existing.readAll() == document) {
+    return;
+  }
+  existing.close();
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly) || file.write(document) != document.size() || !file.commit()) {
+    installNotes.insert(game.id, QStringLiteral("Could not write the community server list to %1 (%2).")
+      .arg(QDir::toNativeSeparators(path), file.errorString()));
+  }
+}
+
+void MainWindow::startCommunityGame(const Game& game, const QString& server, const QString& username)
+{
+  const CommunityServerSource* source = communityServerSourceFor(game.title, game.variant);
+  const Receipt* receipt = receiptFor(game);
+  if (source == nullptr || receipt == nullptr || username.isEmpty()) {
+    return;
+  }
+  QString note;
+  const QString program = installedProgramPath(*receipt, game.executable, note);
+  if (program.isEmpty()) {
+    installNotes.insert(game.id, note);
+    refreshInstallState();
+    return;
+  }
+  if (!GameLoginStore(game.title, game.variant, server).password(username)) {
+    installNotes.insert(game.id, QStringLiteral("The login %1 on %2 is no longer saved. Add it again under Manage accounts.").arg(username, server));
+    refreshInstallState();
+    return;
+  }
+  writeCommunityFile(game, *source);
+  QProcess gameProcess;
+  gameProcess.setProgram(program);
+  gameProcess.setArguments(game.arguments);
+  gameProcess.setWorkingDirectory(QFileInfo(program).absolutePath());
+  // The game's login plugin opens its sign-in on this server and signs in with the password saved for this account,
+  // which it reads from the same Credential Manager entry; the password stays off the command line.
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  environment.insert(QStringLiteral("ankhPluginsSignInServer"), server);
+  environment.insert(QStringLiteral("ankhPluginsSignInAccount"), username);
+  gameProcess.setProcessEnvironment(environment);
+  qint64 processID = 0;
+  if (gameProcess.startDetached(&processID)) {
+    letGameTakeForeground(processID);
+    installNotes.insert(game.id, QStringLiteral("Started %1 on %2 as %3.").arg(game.title, server, username));
+  } else {
+    installNotes.insert(game.id, QStringLiteral("Could not start %1.").arg(QDir::toNativeSeparators(program)));
+  }
+  refreshInstallState();
+}
+
 void MainWindow::startMuseumGame(const Game& game)
 {
   const Receipt* receipt = receiptFor(game);
@@ -792,6 +925,10 @@ void MainWindow::startMuseumProcess(const Game& game, const QString& program, co
 
 void MainWindow::startLaunch(const Game& game, const QString& world, const QString& username)
 {
+  if (!game.isAttached && gamePage->isCommunityServerChosen()) {
+    startCommunityGame(game, world, username);
+    return;
+  }
   if (!game.isAttached) {
     startMuseumGame(game);
     return;

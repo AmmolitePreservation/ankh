@@ -1,5 +1,6 @@
 #include "gameLoginDialog.h"
 
+#include "communityServers.h"
 #include "darkTitleBar.h"
 
 #include <QHBoxLayout>
@@ -33,7 +34,29 @@ GameLoginDialog::GameLoginDialog(const Game& game, QWidget* parent)
     removeButton(new QPushButton(QStringLiteral("Remove"), this)),
     note(makeLabel(QString(), "secondary", this))
 {
-  setWindowTitle(QStringLiteral("%1 logins").arg(game.title));
+  build(QStringLiteral("%1 logins").arg(game.title), QStringLiteral("These logins stay on this computer, in Windows Credential Manager for "
+    "your Windows account. Ankh uses one to sign in to the game's own servers when you press Play; the Ammolite site never sees them."));
+}
+
+GameLoginDialog::GameLoginDialog(const Game& game, const QString& server, QWidget* parent)
+  : QDialog(parent),
+    store(game.title, game.variant, server),
+    isCommunityServer(true),
+    list(new QListWidget(this)),
+    username(new QLineEdit(this)),
+    password(new QLineEdit(this)),
+    saveButton(new QPushButton(QStringLiteral("Save login"), this)),
+    removeButton(new QPushButton(QStringLiteral("Remove"), this)),
+    note(makeLabel(QString(), "secondary", this))
+{
+  build(QStringLiteral("%1 logins on %2").arg(game.title, server), QStringLiteral("These logins stay on this computer, in Windows "
+    "Credential Manager for your Windows account, where the game's own sign-in screen finds them too. They belong to %1, a "
+    "community server; the Ammolite site never sees them.").arg(server));
+}
+
+void GameLoginDialog::build(const QString& heading, const QString& explanation)
+{
+  setWindowTitle(heading);
   setMinimumWidth(560);
   list->setAccessibleName(QStringLiteral("Game logins"));
   username->setAccessibleName(QStringLiteral("Game username"));
@@ -59,9 +82,8 @@ GameLoginDialog::GameLoginDialog(const Game& game, QWidget* parent)
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(24, 24, 24, 24);
   layout->setSpacing(12);
-  layout->addWidget(makeLabel(QStringLiteral("%1 logins").arg(game.title), "heading", this));
-  layout->addWidget(makeLabel(QStringLiteral("These logins stay on this computer, in Windows Credential Manager for your Windows "
-    "account. Ankh uses one to sign in to the game's own servers when you press Play; the Ammolite site never sees them."), "secondary", this));
+  layout->addWidget(makeLabel(heading, "heading", this));
+  layout->addWidget(makeLabel(explanation, "secondary", this));
   layout->addWidget(list, 1);
   layout->addWidget(makeLabel(QStringLiteral("Add a login, or type an existing name to replace its password"), "fieldLabel", this));
   layout->addLayout(fields);
@@ -95,9 +117,18 @@ void GameLoginDialog::refreshList()
 
 void GameLoginDialog::save()
 {
-  const QString name = username->text().trimmed();
+  QString name = username->text().trimmed();
   if (name.isEmpty() || password->text().isEmpty()) {
     return;
+  }
+  if (isCommunityServer) {
+    const QString problem = !communityAccountProblem(name).isEmpty() ? communityAccountProblem(name) : communityPasswordProblem(password->text());
+    if (!problem.isEmpty()) {
+      note->setText(problem);
+      note->setVisible(true);
+      return;
+    }
+    name = communityAccountKey(name);
   }
   const bool isReplacing = store.usernames().contains(name);
   store.save(name, password->text());

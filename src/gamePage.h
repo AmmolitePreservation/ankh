@@ -41,6 +41,10 @@ public:
   // to preselect; a problem replaces the world list.
   void setAttachedWorlds(const QStringList& worlds, const QString& selected, const QString& problem);
   void setLocalLogins(const QStringList& usernames, const QString& selected);
+  // A museum game whose community runs servers too: its own world first, then those servers, and a line about the list.
+  // A community server takes a saved login; the game's own world signs the player in with their Ammolite account.
+  void setCommunityServers(const QStringList& servers, const QString& selected, const QString& note);
+  bool isCommunityServerChosen() const;
   // An attached game that Steam starts has neither: the two choices say so and Play needs nothing chosen.
   void showSteamStart();
   // While a launch runs the Play button is held and the status line shows the step; an empty text ends it.
@@ -61,6 +65,7 @@ signals:
   void manageLoginsRequested(const Game& game);
   void realmChosen(const Game& game, const QString& world);
   void accountChosen(const Game& game, const QString& username);
+  void communityRefreshRequested(const Game& game);
 
 private:
   void refreshIcons();
@@ -68,6 +73,7 @@ private:
   void clearDownloads();
   void showDownloads();
   void refreshPlugins();
+  void showAccountRow();
 
   Palette colors;
   Game game;
@@ -82,6 +88,10 @@ private:
   QLabel* accountLabel;
   QComboBox* accountChoice;
   QPushButton* manageAccounts;
+  QWidget* communityRow;
+  QLabel* communityNote;
+  QPushButton* refreshServers;
+  bool hasCommunityServers = false;
   QPushButton* launchSettingsToggle;
   QLabel* launchSettingsNote;
   QWidget* installedSection;
