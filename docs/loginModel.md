@@ -37,7 +37,7 @@ The AmmolitePreservation organization holds a copy of every server we modify: a 
 
 ## Migration
 
-`roadmap.md` holds the order: World of Warcraft Classic first, EverQuest last, and where each game's server changes are proven. The pieces:
+World of Warcraft Classic went first and EverQuest last; where each game's server changes are proven is in `gameBaseline.md`'s standing rules. The pieces:
 
 - **Ammolite, one account per server.** The account verbs move onto the server handler and the server record keeps the connection configuration. Each handler gains `moveCharacter` (cmangos `characters.account`, EQEmu `character_data.account_id`, and the equivalents), and a merge moves every character of a player's old game accounts into one account per server, reversible by the same verb. Peridot's 72 become one when EverQuest's turn comes.
 - **Ammolite, credentials.** A launch grant for one world, good for ten minutes and only for that world's credential, made at Play for the signed-in player (`POST /api/v1/servers/<id>/launchGrant`); traded for one-time keys the world's login server checks with Ammolite. Until every game has moved, `GET /api/v1/servers/<id>/credential` keeps answering Ankh releases that pass their own sign-in.

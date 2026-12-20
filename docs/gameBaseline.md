@@ -1,6 +1,6 @@
 # Game baseline
 
-What every Ammolite game has, server and client, and where each game stands. A game is done only when every row is done for it, or when the owner has accepted an exception for that row, written in the exceptions list below. A new game starts from this list; a decision the owner takes for every game becomes a row here. `loginModel.md` is the design behind the login and account rows, `roadmap.md` the order of work.
+What every Ammolite game has, server and client, and where each game stands. A game is done only when every row is done for it, or when the owner has accepted an exception for that row, written in the exceptions list below. A new game starts from this list; a decision the owner takes for every game becomes a row here. `loginModel.md` is the design behind the login and account rows. Work items live in Jira: the [ANKH](https://unseencolor.atlassian.net/jira/software/c/projects/ANKH/boards/3) project for Ankh, Ammolite, the plugin framework and work shared across games, and one project per game and era (COH, AC, EQPOP, EQLIVE, WOWC, WOWTBC, WOWWOTLK, MCO, DDO, SWGPCU, SWGNGE).
 
 ## Rows
 
@@ -70,7 +70,10 @@ done, partial, missing, n/a; "owner" where the owner's decision comes first. Fro
 
 None. (World of Warcraft's reusable account password was an exception until the owner's decision of 2026-11-22 that every game logs in the same way; it was closed on 2026-11-23 with one-time keys.)
 
-## Work, in order
+## Standing rules
 
-1. **Tests owed:** City of Heroes' 64 at once (on the owner's go); D2 only when the owner asks for an ultrawide test.
-2. **Asheron's Call:** Pyreal to the full baseline first (owner, 2026-11-25), with the old `scarab` plugin removed and rebuilt as Ankh-style plugins; community servers are not held to these rows: their accounts and passwords are the player's own, kept in Ankh's login store, and Ankh's launch profiles start them.
+- A game server is modified only in a copy the AmmolitePreservation organization holds: public fork for a GitHub upstream, private repository otherwise.
+- Where a server's changes are proven is set per game. EverQuest: on peridothousing and peridotguids, never on Peridot. World of Warcraft: on Arcanite itself, built from the fork's `claude` branch, with no clone and restarts as the work needs. The other games are decided at their turn.
+- Nothing a production server's players use is removed before that server runs the new model.
+- Plugins reach a game folder Ankh manages only as versions of an Ammolite package applied by Ankh; development builds go to a separate copy of the game that Ankh does not manage.
+- No game gets exclusive fullscreen: every game runs as a borderless window covering its monitor at the monitor's own resolution, refresh rate and HDR state, whatever the game or the player asks for. A game's borderless plugin is required. A game that supports HDR keeps its HDR output borderless; none of today's games does. No external library such as DXVK ships; such projects' approaches are studied, not used.

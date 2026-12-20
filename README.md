@@ -8,7 +8,8 @@ A minimalist, robust game management application for a private collection of pre
 - Installing and updating games: [docs/install.md](docs/install.md)
 - Launching attached games and their local logins: [docs/launch.md](docs/launch.md)
 - Login model plan (one account per server, the login module): [docs/loginModel.md](docs/loginModel.md)
-- Roadmap across Ammolite, Ankh, the plugins and the emulators: [docs/roadmap.md](docs/roadmap.md)
+- What every game has, where each stands, and the standing rules: [docs/gameBaseline.md](docs/gameBaseline.md)
+- Work items: Jira, the [ANKH](https://unseencolor.atlassian.net/jira/software/c/projects/ANKH/boards/3) project and one project per game and era
 - Ammolite backend, sign-in and the library's data: [docs/ammolite.md](docs/ammolite.md)
 - Wordmark: [assets/ankhWordmark.svg](assets/ankhWordmark.svg)
 
