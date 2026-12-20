@@ -31,6 +31,20 @@ class CommunityServersTest : public QObject {
   Q_OBJECT
 
 private slots:
+  void aClientLimitIsReadWhenTheListStatesOneAndABadOneIsNamed()
+  {
+    QByteArray limited = item("Limited", "limited.example.com", "9000");
+    limited.replace("</status>", "</status><client_limit>3</client_limit>");
+    QByteArray broken = item("Broken", "broken.example.com", "9000");
+    broken.replace("</status>", "</status><client_limit>three</client_limit>");
+    const CommunityServerList list = parseCommunityServers(listOf(limited + broken + item("Plain", "plain.example.com", "9000")), QStringLiteral("ACE"));
+    QCOMPARE(namesOf(list), QStringList({QStringLiteral("Broken"), QStringLiteral("Limited"), QStringLiteral("Plain")}));
+    QCOMPARE(list.servers[1].clientLimit, std::optional<int>(3));
+    QCOMPARE(list.servers[0].clientLimit, std::optional<int>());
+    QCOMPARE(list.servers[2].clientLimit, std::optional<int>());
+    QCOMPARE(list.problems, QStringList({QStringLiteral("Broken's client_limit 'three' is not a whole number from 1 up; no limit is used")}));
+  }
+
   void asheronsCallHasTheCommunityListAndOthersNone()
   {
     const CommunityServerSource* source = communityServerSourceFor(QStringLiteral("Asheron's Call"), QStringLiteral("endOfRetail"));

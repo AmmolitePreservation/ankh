@@ -17,6 +17,8 @@
 #include "libraryPane.h"
 #include "settingsPage.h"
 #include "settingsPane.h"
+#include "sessionProcesses.h"
+#include "sessionsPage.h"
 #include "signInDialog.h"
 #include "updateOffer.h"
 #include "turbineLauncher.h"
@@ -24,6 +26,8 @@
 #include "userMenuButton.h"
 #include "windowControls.h"
 
+#include <QMessageBox>
+#include <algorithm>
 #include <QAbstractScrollArea>
 #include <QDesktopServices>
 #include <QFrame>
@@ -188,6 +192,11 @@ MainWindow::MainWindow()
   sidebarLayout->addWidget(leftStack, 1);
   sidebarLayout->addWidget(foot);
 
+  sessionsPage = new SessionsPage(this);
+  sessionsNavigation = new QPushButton(QStringLiteral("Sessions"), this);
+  sessionsNavigation->setProperty("navigation", true);
+  sessionsNavigation->setCheckable(true);
+  sessionsNavigation->setFixedHeight(headerHeight - 16);
   libraryNavigation->setProperty("navigation", true);
   libraryNavigation->setCheckable(true);
   libraryNavigation->setChecked(true);
@@ -199,6 +208,7 @@ MainWindow::MainWindow()
   mainHeaderLayout->setContentsMargins(22, 10, 22, 6);
   mainHeaderLayout->setSpacing(8);
   mainHeaderLayout->addWidget(libraryNavigation);
+  mainHeaderLayout->addWidget(sessionsNavigation);
   mainHeaderLayout->addStretch(1);
   mainHeaderLayout->addWidget(userMenuButton, 0, Qt::AlignBottom);
 
@@ -208,6 +218,7 @@ MainWindow::MainWindow()
   mainStack->addWidget(emptyLibrary);
   mainStack->addWidget(gamePage);
   mainStack->addWidget(settingsPage);
+  mainStack->addWidget(sessionsPage);
 
   auto* mainColumn = new QVBoxLayout;
   mainColumn->setContentsMargins(0, 0, 0, 0);
@@ -253,6 +264,39 @@ MainWindow::MainWindow()
     setSidebarWidth(globalX - mapToGlobal(QPoint(0, 0)).x());
   });
   connect(libraryNavigation, &QPushButton::clicked, this, &MainWindow::showLibrary);
+  connect(sessionsNavigation, &QPushButton::clicked, this, &MainWindow::showSessions);
+  {
+    QString problem;
+    const std::optional<QList<SessionProfile>> saved = readSessionProfiles(settings.value(QStringLiteral("sessions/profiles")).toByteArray(), problem);
+    if (!saved) {
+      fatal(QStringLiteral("Ankh's saved session profiles cannot be read: %1.").arg(problem));
+    }
+    sessionProfiles = *saved;
+  }
+  sessionsPage->setSecondsApart(settings.value(QStringLiteral("sessions/secondsApart"), 4).toInt());
+  sessionsPage->setProfiles(sessionProfiles, settings.value(QStringLiteral("sessions/selected")).toString());
+  connect(sessionsPage, &SessionsPage::profilesEdited, this, &MainWindow::saveSessionProfiles);
+  connect(sessionsPage, &SessionsPage::profileSelected, this, [this](const QString& name) {
+    settings.setValue(QStringLiteral("sessions/selected"), name);
+    refreshSessionStates();
+  });
+  connect(sessionsPage, &SessionsPage::secondsApartChanged, this, [this](int seconds) {
+    settings.setValue(QStringLiteral("sessions/secondsApart"), seconds);
+  });
+  connect(sessionsPage, &SessionsPage::limitOverrideChanged, this, [this](const QString& server, bool isOverridden) {
+    QStringList overridden = settings.value(QStringLiteral("sessions/limitOverrides")).toStringList();
+    overridden.removeAll(server);
+    if (isOverridden) {
+      overridden.append(server);
+    }
+    settings.setValue(QStringLiteral("sessions/limitOverrides"), overridden);
+  });
+  connect(sessionsPage, &SessionsPage::startRequested, this, &MainWindow::startSessionProfile);
+  connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
+  connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
+  sessionTimer.setInterval(2000);
+  connect(&sessionTimer, &QTimer::timeout, this, &MainWindow::refreshSessionStates);
+  sessionTimer.start();
   connect(settingsButton, &QPushButton::clicked, this, [this] { showSettings(0); });
   connect(settingsPane, &SettingsPane::sectionSelected, settingsPage, &SettingsPage::showSection);
   connect(settingsPage, &SettingsPage::updateCheckRequested, this, &MainWindow::checkManifest);
@@ -900,17 +944,7 @@ void MainWindow::startMuseumProcess(const Game& game, const QString& program, co
   gameProcess.setProgram(program);
   gameProcess.setArguments(game.arguments);
   gameProcess.setWorkingDirectory(QFileInfo(program).absolutePath());
-  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-  if (game.givesCredential) {
-    // The game's login plugin takes both out of its environment and asks the site for the player's account with the
-    // grant, which is good only for this world's credential and only for a few minutes.
-    environment.insert(QStringLiteral("ankhPluginsCredentialURL"), credentialUrl(client->baseUrl(), game).toString());
-    environment.insert(QStringLiteral("ankhPluginsCredentialToken"), launchGrant);
-  }
-  if (!game.address.isEmpty()) {
-    environment.insert(QStringLiteral("ankhPluginsServerAddress"), game.address);
-  }
-  gameProcess.setProcessEnvironment(environment);
+  gameProcess.setProcessEnvironment(museumEnvironment(game, launchGrant));
   qint64 processID = 0;
   QString note;
   if (gameProcess.startDetached(&processID)) {
@@ -921,6 +955,350 @@ void MainWindow::startMuseumProcess(const Game& game, const QString& program, co
   }
   installNotes.insert(game.id, note);
   refreshInstallState();
+}
+
+QProcessEnvironment MainWindow::museumEnvironment(const Game& game, const QString& launchGrant) const
+{
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  if (game.givesCredential) {
+    // The game's login plugin takes both out of its environment and asks the site for the player's account with the
+    // grant, which is good only for this world's credential and only for a few minutes.
+    environment.insert(QStringLiteral("ankhPluginsCredentialURL"), credentialUrl(client->baseUrl(), game).toString());
+    environment.insert(QStringLiteral("ankhPluginsCredentialToken"), launchGrant);
+  }
+  if (!game.address.isEmpty()) {
+    environment.insert(QStringLiteral("ankhPluginsServerAddress"), game.address);
+  }
+  return environment;
+}
+
+void MainWindow::showSessions()
+{
+  libraryNavigation->setChecked(false);
+  sessionsNavigation->setChecked(true);
+  leftStack->setCurrentWidget(libraryPane);
+  refreshSessionChoices();
+  refreshSessionStates();
+  mainStack->setCurrentWidget(sessionsPage);
+}
+
+void MainWindow::saveSessionProfiles(const QList<SessionProfile>& profiles, const QString& selected)
+{
+  sessionProfiles = profiles;
+  settings.setValue(QStringLiteral("sessions/profiles"), writeSessionProfiles(profiles));
+  settings.setValue(QStringLiteral("sessions/selected"), selected);
+  sessionsPage->setProfiles(sessionProfiles, selected);
+  refreshSessionStates();
+}
+
+QList<Game> MainWindow::installedMuseumGames() const
+{
+  QList<Game> games;
+  for (const World& world : worlds) {
+    Game game = gameFromWorld(world);
+    if (!game.executable.isEmpty() && receiptFor(game) != nullptr) {
+      games.append(game);
+    }
+  }
+  return games;
+}
+
+QMap<QString, int> MainWindow::communityClientLimits(const Game& game) const
+{
+  QMap<QString, int> limits;
+  const CommunityServerSource* source = communityServerSourceFor(game.title, game.variant);
+  if (source == nullptr) {
+    return limits;
+  }
+  for (const CommunityServer& server : parseCommunityServers(communityFeed->document(*source), source->emulator).servers) {
+    if (server.clientLimit) {
+      limits.insert(server.name, *server.clientLimit);
+    }
+  }
+  return limits;
+}
+
+void MainWindow::refreshSessionChoices()
+{
+  QList<SessionGameChoice> choices;
+  for (const Game& game : installedMuseumGames()) {
+    SessionGameChoice choice{game.id, QStringLiteral("%1 (%2)").arg(game.title, game.worldName), takesCharacter(game.title, game.variant), {}};
+    choice.servers.append(SessionServerChoice{game.worldName, true, {QString()}, std::nullopt});
+    const CommunityServerSource* source = communityServerSourceFor(game.title, game.variant);
+    if (source != nullptr) {
+      if (communityFeed->isStale(*source)) {
+        communityFeed->refresh(*source);
+      }
+      for (const CommunityServer& server : parseCommunityServers(communityFeed->document(*source), source->emulator).servers) {
+        choice.servers.append(SessionServerChoice{server.name, false, GameLoginStore(game.title, game.variant, server.name).usernames(),
+          server.clientLimit});
+      }
+    }
+    choices.append(choice);
+  }
+  sessionsPage->setChoices(choices);
+}
+
+void MainWindow::refreshSessionStates()
+{
+  const QString profileName = sessionsPage->selectedProfile();
+  const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
+    [&](const SessionProfile& candidate) { return candidate.name == profileName; });
+  if (profile == sessionProfiles.end()) {
+    sessionsPage->setCopyStatuses({});
+    sessionsPage->setLimits({}, {});
+    return;
+  }
+  QList<bool> isClaimed(runningCopies.size(), false);
+  QStringList statuses;
+  for (const SessionCopy& copy : profile->copies) {
+    QString status = QStringLiteral("Not running");
+    for (int index = 0; index < runningCopies.size(); index++) {
+      const RunningCopy& running = runningCopies[index];
+      if (isClaimed[index] || running.profile != profile->name || running.copy.gameID != copy.gameID || running.copy.server != copy.server
+          || running.copy.account != copy.account || running.copy.character != copy.character) {
+        continue;
+      }
+      isClaimed[index] = true;
+      if (running.processID == 0) {
+        status = running.state;
+      } else {
+        status = isProcessRunning(running.processID) ? QStringLiteral("Running (process %1)").arg(running.processID) : QStringLiteral("Ended");
+      }
+      break;
+    }
+    statuses.append(status);
+  }
+  sessionsPage->setCopyStatuses(statuses);
+  QMap<QString, int> limits;
+  for (const Game& game : installedMuseumGames()) {
+    const QMap<QString, int> gameLimits = communityClientLimits(game);
+    for (const SessionCopy& copy : profile->copies) {
+      if (copy.gameID == game.id && gameLimits.contains(copy.server)) {
+        limits.insert(copy.server, gameLimits.value(copy.server));
+      }
+    }
+  }
+  sessionsPage->setLimits(limits, settings.value(QStringLiteral("sessions/limitOverrides")).toStringList());
+}
+
+void MainWindow::startSessionProfile(const QString& profileName)
+{
+  const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
+    [&](const SessionProfile& candidate) { return candidate.name == profileName; });
+  if (profile == sessionProfiles.end()) {
+    return;
+  }
+  runningCopies.erase(std::remove_if(runningCopies.begin(), runningCopies.end(), [](const RunningCopy& running) {
+    return running.processID == 0 ? !running.state.startsWith(QLatin1String("Starting")) && !running.state.startsWith(QLatin1String("Waiting"))
+      : !isProcessRunning(running.processID);
+  }), runningCopies.end());
+  QList<bool> isRunning;
+  QList<bool> isClaimed(runningCopies.size(), false);
+  QMap<QString, int> runningPerServer;
+  for (const RunningCopy& running : runningCopies) {
+    runningPerServer[running.copy.server] = runningPerServer.value(running.copy.server) + 1;
+  }
+  for (const SessionCopy& copy : profile->copies) {
+    bool isCopyRunning = false;
+    for (int index = 0; index < runningCopies.size(); index++) {
+      const RunningCopy& running = runningCopies[index];
+      if (!isClaimed[index] && running.profile == profile->name && running.copy.gameID == copy.gameID && running.copy.server == copy.server
+          && running.copy.account == copy.account && running.copy.character == copy.character) {
+        isClaimed[index] = true;
+        isCopyRunning = true;
+        break;
+      }
+    }
+    isRunning.append(isCopyRunning);
+  }
+  QMap<QString, int> limits;
+  for (const Game& game : installedMuseumGames()) {
+    const QMap<QString, int> gameLimits = communityClientLimits(game);
+    for (auto limit = gameLimits.begin(); limit != gameLimits.end(); ++limit) {
+      limits.insert(limit.key(), limit.value());
+    }
+  }
+  const SessionStartPlan plan = planSessionStart(*profile, isRunning, runningPerServer, limits,
+    settings.value(QStringLiteral("sessions/limitOverrides")).toStringList());
+  QStringList singleCopyGames;
+  QMap<QString, int> runningPerGame;
+  QMap<QString, QString> multiboxHints;
+  for (const Game& game : installedMuseumGames()) {
+    const Receipt* receipt = receiptFor(game);
+    for (const Package& package : packagesFor(game, packages)) {
+      // A game whose client refuses a second copy has a multibox plugin among its optional ones, and runs one copy at a
+      // time until the player turns it on.
+      const bool isMultiboxOff = package.role == QLatin1String("optionalPlugin") && package.name.endsWith(QLatin1String("-multibox"))
+        && std::none_of(receipt->plugins.begin(), receipt->plugins.end(), [&](const InstalledPackage& plugin) { return plugin.name == package.name; });
+      if (isMultiboxOff) {
+        singleCopyGames.append(game.id);
+        multiboxHints.insert(game.id, QStringLiteral("%1 runs one copy at a time unless its %2 plugin is on. Turn it on in the game's Plugins "
+          "tab, then start again.").arg(game.title, package.label));
+      }
+    }
+    QString problem;
+    const QString program = installedProgramPath(*receipt, game.executable, problem);
+    if (!program.isEmpty()) {
+      runningPerGame.insert(game.id, countProcessesOf(program));
+    }
+  }
+  const QStringList overrun = gamesOverOneCopy(*profile, plan, runningPerGame, singleCopyGames);
+  if (!overrun.isEmpty()) {
+    QStringList hints;
+    for (const QString& gameID : overrun) {
+      hints.append(multiboxHints.value(gameID));
+    }
+    sessionsPage->setNote(hints.join(QLatin1Char(' ')));
+    return;
+  }
+  for (int index : plan.heldByLimit) {
+    const SessionCopy& copy = profile->copies[index];
+    runningCopies.append(RunningCopy{nextStartID++, profile->name, copy, 0,
+      QStringLiteral("Held back: %1 allows %2 at once").arg(copy.server).arg(limits.value(copy.server))});
+  }
+  const int secondsApart = sessionsPage->secondsApart();
+  for (int order = 0; order < plan.starting.size(); order++) {
+    const int startID = nextStartID++;
+    runningCopies.append(RunningCopy{startID, profile->name, profile->copies[plan.starting[order]], 0,
+      order == 0 ? QStringLiteral("Starting") : QStringLiteral("Waiting to start")});
+    QTimer::singleShot(order * secondsApart * 1000, this, [this, startID] { startSessionCopy(startID); });
+  }
+  sessionsPage->setNote(plan.starting.isEmpty() ? QStringLiteral("Every copy of %1 is already running or held back.").arg(profile->name)
+    : QStringLiteral("Starting %1 of %2's copies, %3 seconds apart.").arg(plan.starting.size()).arg(profile->name).arg(secondsApart));
+  refreshSessionStates();
+}
+
+void MainWindow::startSessionCopy(int startID)
+{
+  const auto running = std::find_if(runningCopies.begin(), runningCopies.end(), [&](const RunningCopy& copy) { return copy.startID == startID; });
+  if (running == runningCopies.end()) {
+    return;
+  }
+  const SessionCopy copy = running->copy;
+  const auto fail = [this, startID](const QString& reason) {
+    for (RunningCopy& entry : runningCopies) {
+      if (entry.startID == startID) {
+        entry.state = QStringLiteral("Could not start: %1").arg(reason);
+      }
+    }
+    refreshSessionStates();
+  };
+  const QList<Game> games = installedMuseumGames();
+  const auto game = std::find_if(games.begin(), games.end(), [&](const Game& candidate) { return candidate.id == copy.gameID; });
+  if (game == games.end()) {
+    fail(QStringLiteral("the game is not installed"));
+    return;
+  }
+  QString note;
+  const QString program = installedProgramPath(*receiptFor(*game), game->executable, note);
+  if (program.isEmpty()) {
+    fail(note);
+    return;
+  }
+  running->state = QStringLiteral("Starting");
+  refreshSessionStates();
+  const QStringList arguments = game->arguments + characterArguments(game->title, game->variant, copy.character);
+  const auto launch = [this, startID, program, arguments](const QProcessEnvironment& environment) {
+    QProcess gameProcess;
+    gameProcess.setProgram(program);
+    gameProcess.setArguments(arguments);
+    gameProcess.setWorkingDirectory(QFileInfo(program).absolutePath());
+    gameProcess.setProcessEnvironment(environment);
+    qint64 processID = 0;
+    const bool isStarted = gameProcess.startDetached(&processID);
+    for (RunningCopy& entry : runningCopies) {
+      if (entry.startID == startID) {
+        entry.processID = isStarted ? processID : 0;
+        entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
+      }
+    }
+    refreshSessionStates();
+  };
+  if (copy.server == game->worldName && copy.account.isEmpty()) {
+    if (!game->givesCredential) {
+      launch(museumEnvironment(*game, QString()));
+      return;
+    }
+    const Game world = *game;
+    client->requestLaunchGrant(world.serverID,
+      [this, world, launch](const QString& launchGrant) { launch(museumEnvironment(world, launchGrant)); }, fail);
+    return;
+  }
+  const CommunityServerSource* source = communityServerSourceFor(game->title, game->variant);
+  if (source == nullptr) {
+    fail(QStringLiteral("%1 has no community servers").arg(game->title));
+    return;
+  }
+  if (!GameLoginStore(game->title, game->variant, copy.server).password(copy.account)) {
+    fail(QStringLiteral("the login %1 on %2 is no longer saved").arg(copy.account, copy.server));
+    return;
+  }
+  writeCommunityFile(*game, *source);
+  // The game's login plugin opens its sign-in on this server and signs in with the password saved for this account,
+  // which it reads from the same Credential Manager entry; the password stays off the command line.
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  environment.insert(QStringLiteral("ankhPluginsSignInServer"), copy.server);
+  environment.insert(QStringLiteral("ankhPluginsSignInAccount"), copy.account);
+  launch(environment);
+}
+
+void MainWindow::stopSessionProfile(const QString& profileName)
+{
+  int runningCount = 0;
+  for (const RunningCopy& running : runningCopies) {
+    if (running.profile == profileName && running.processID != 0 && isProcessRunning(running.processID)) {
+      runningCount++;
+    }
+  }
+  if (runningCount > 0 && QMessageBox::question(this, QStringLiteral("Stop all"), QStringLiteral("End the %1 running %2 of %3 now? A "
+      "character still in the world stays there until the server lets it go.").arg(runningCount)
+      .arg(runningCount == 1 ? QStringLiteral("copy") : QStringLiteral("copies")).arg(profileName)) != QMessageBox::Yes) {
+    return;
+  }
+  QStringList refused;
+  for (const RunningCopy& running : runningCopies) {
+    if (running.profile == profileName && running.processID != 0 && isProcessRunning(running.processID) && !endProcess(running.processID)) {
+      refused.append(QString::number(running.processID));
+    }
+  }
+  runningCopies.erase(std::remove_if(runningCopies.begin(), runningCopies.end(), [&](const RunningCopy& running) {
+    return running.profile == profileName && running.processID == 0;
+  }), runningCopies.end());
+  sessionsPage->setNote(refused.isEmpty() ? QStringLiteral("Stopped %1.").arg(profileName)
+    : QStringLiteral("Windows would not end process %1.").arg(refused.join(QStringLiteral(", "))));
+  refreshSessionStates();
+}
+
+void MainWindow::bringSessionCopyToFront(const QString& profileName, int copyIndex)
+{
+  const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
+    [&](const SessionProfile& candidate) { return candidate.name == profileName; });
+  if (profile == sessionProfiles.end() || copyIndex < 0 || copyIndex >= profile->copies.size()) {
+    return;
+  }
+  const SessionCopy& copy = profile->copies[copyIndex];
+  int skipped = 0;
+  for (int index = 0; index < copyIndex; index++) {
+    const SessionCopy& earlier = profile->copies[index];
+    if (earlier.gameID == copy.gameID && earlier.server == copy.server && earlier.account == copy.account && earlier.character == copy.character) {
+      skipped++;
+    }
+  }
+  for (const RunningCopy& running : runningCopies) {
+    if (running.profile != profileName || running.copy.gameID != copy.gameID || running.copy.server != copy.server
+        || running.copy.account != copy.account || running.copy.character != copy.character) {
+      continue;
+    }
+    if (skipped-- > 0) {
+      continue;
+    }
+    if (running.processID == 0 || !isProcessRunning(running.processID) || !bringProcessToFront(running.processID)) {
+      sessionsPage->setNote(QStringLiteral("That copy has no window to bring to the front."));
+    }
+    return;
+  }
+  sessionsPage->setNote(QStringLiteral("That copy is not running."));
 }
 
 void MainWindow::startLaunch(const Game& game, const QString& world, const QString& username)
@@ -1134,6 +1512,7 @@ void MainWindow::applyPalette()
 void MainWindow::showLibrary()
 {
   libraryNavigation->setChecked(true);
+  sessionsNavigation->setChecked(false);
   leftStack->setCurrentWidget(libraryPane);
   mainStack->setCurrentIndex(hasSelectedGame ? 1 : 0);
 }
@@ -1141,6 +1520,7 @@ void MainWindow::showLibrary()
 void MainWindow::showSettings(int section)
 {
   libraryNavigation->setChecked(false);
+  sessionsNavigation->setChecked(false);
   leftStack->setCurrentWidget(settingsPane);
   settingsPane->selectSection(section);
   settingsPage->showSection(section);

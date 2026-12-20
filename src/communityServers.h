@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <optional>
+
 // Where a game's community lists its servers, and the rules of the game's own sign-in that Ankh's saved logins for those
 // servers must keep, since the game's login plugin reads the same Credential Manager entries.
 struct CommunityServerSource {
@@ -27,6 +29,9 @@ struct CommunityServer {
   QString description;
   QString websiteUrl;
   QString discordUrl;
+  // The most copies of the game one player may run on the server at once, when the list states it in a client_limit
+  // element; the community's format has no such field yet, so a server without one has no limit in Ankh.
+  std::optional<int> clientLimit;
 };
 
 struct CommunityServerList {

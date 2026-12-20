@@ -1,0 +1,416 @@
+#include "sessionsPage.h"
+
+#include "darkTitleBar.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace {
+
+const QString ownAccountLabel = QStringLiteral("Your Ammolite account");
+
+QLabel* makeLabel(const QString& text, const char* role, QWidget* parent)
+{
+  auto* label = new QLabel(text, parent);
+  if (role != nullptr) {
+    label->setProperty(role, true);
+  }
+  label->setWordWrap(true);
+  return label;
+}
+
+// Asks for one copy: a game, a server of it, a login for that server and, where the game takes one, a character.
+std::optional<SessionCopy> askForCopy(const QList<SessionGameChoice>& choices, QWidget* parent)
+{
+  QDialog dialog(parent);
+  dialog.setWindowTitle(QStringLiteral("Add a copy"));
+  dialog.setMinimumWidth(520);
+  auto* game = new QComboBox(&dialog);
+  auto* server = new QComboBox(&dialog);
+  auto* account = new QComboBox(&dialog);
+  auto* character = new QLineEdit(&dialog);
+  auto* problem = makeLabel(QString(), "secondary", &dialog);
+  game->setAccessibleName(QStringLiteral("Copy game"));
+  server->setAccessibleName(QStringLiteral("Copy server"));
+  account->setAccessibleName(QStringLiteral("Copy account"));
+  character->setAccessibleName(QStringLiteral("Copy character"));
+  character->setPlaceholderText(QStringLiteral("Stop at character select"));
+  for (const SessionGameChoice& choice : choices) {
+    game->addItem(choice.label, choice.gameID);
+  }
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+  buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Add"));
+  auto* form = new QFormLayout;
+  form->addRow(QStringLiteral("Game"), game);
+  form->addRow(QStringLiteral("Server"), server);
+  form->addRow(QStringLiteral("Login"), account);
+  form->addRow(QStringLiteral("Character"), character);
+  auto* layout = new QVBoxLayout(&dialog);
+  layout->addLayout(form);
+  layout->addWidget(problem);
+  layout->addWidget(buttons);
+  const auto chosenGame = [&]() -> const SessionGameChoice* {
+    return game->currentIndex() < 0 ? nullptr : &choices[game->currentIndex()];
+  };
+  const auto chosenServer = [&]() -> const SessionServerChoice* {
+    const SessionGameChoice* gameChoice = chosenGame();
+    return gameChoice == nullptr || server->currentIndex() < 0 ? nullptr : &gameChoice->servers[server->currentIndex()];
+  };
+  const auto check = [&] {
+    const SessionServerChoice* serverChoice = chosenServer();
+    QString text;
+    if (serverChoice == nullptr) {
+      text = choices.isEmpty() ? QStringLiteral("Install a game first; copies start installed games.") : QStringLiteral("Choose a server.");
+    } else if (account->count() == 0) {
+      text = QStringLiteral("No login is saved for %1 yet. Save one on the game's page under Manage accounts.").arg(serverChoice->name);
+    } else {
+      text = sessionCharacterProblem(character->text());
+    }
+    problem->setText(text);
+    buttons->button(QDialogButtonBox::Ok)->setEnabled(text.isEmpty());
+  };
+  const auto fillAccounts = [&] {
+    account->clear();
+    const SessionServerChoice* serverChoice = chosenServer();
+    if (serverChoice != nullptr) {
+      for (const QString& name : serverChoice->accounts) {
+        account->addItem(name.isEmpty() ? ownAccountLabel : name, name);
+      }
+    }
+    check();
+  };
+  const auto fillServers = [&] {
+    server->clear();
+    const SessionGameChoice* gameChoice = chosenGame();
+    if (gameChoice != nullptr) {
+      for (const SessionServerChoice& serverChoice : gameChoice->servers) {
+        server->addItem(serverChoice.name);
+      }
+      character->setEnabled(gameChoice->takesCharacter);
+      if (!gameChoice->takesCharacter) {
+        character->clear();
+        character->setPlaceholderText(QStringLiteral("This game stops at character select"));
+      } else {
+        character->setPlaceholderText(QStringLiteral("Stop at character select"));
+      }
+    }
+    fillAccounts();
+  };
+  QObject::connect(game, &QComboBox::currentIndexChanged, &dialog, fillServers);
+  QObject::connect(server, &QComboBox::currentIndexChanged, &dialog, fillAccounts);
+  QObject::connect(character, &QLineEdit::textChanged, &dialog, check);
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  fillServers();
+  applyDarkTitleBar(&dialog);
+  if (dialog.exec() != QDialog::Accepted) {
+    return std::nullopt;
+  }
+  return SessionCopy{chosenGame()->gameID, chosenServer()->name, account->currentData().toString(), character->text()};
+}
+
+}
+
+SessionsPage::SessionsPage(QWidget* parent)
+  : QWidget(parent),
+    profileList(new QComboBox(this)),
+    newButton(new QPushButton(QStringLiteral("New"), this)),
+    renameButton(new QPushButton(QStringLiteral("Rename"), this)),
+    deleteButton(new QPushButton(QStringLiteral("Delete"), this)),
+    copyTable(new QTableWidget(0, 5, this)),
+    addButton(new QPushButton(QStringLiteral("Add copy"), this)),
+    removeButton(new QPushButton(QStringLiteral("Remove copy"), this)),
+    frontButton(new QPushButton(QStringLiteral("Bring to front"), this)),
+    secondsApartBox(new QSpinBox(this)),
+    startButton(new QPushButton(QStringLiteral("Start"), this)),
+    stopButton(new QPushButton(QStringLiteral("Stop all"), this)),
+    limitArea(new QWidget(this)),
+    limitLayout(new QVBoxLayout(limitArea)),
+    note(makeLabel(QString(), "secondary", this))
+{
+  auto* heading = makeLabel(QStringLiteral("Sessions"), "heading", this);
+  auto* explanation = makeLabel(QStringLiteral("A profile is a set of copies of your installed games that start together, each on "
+    "its own server with its own login, and if the game can, straight into the world as a character."), "secondary", this);
+  profileList->setAccessibleName(QStringLiteral("Profile"));
+  newButton->setAccessibleName(QStringLiteral("New profile"));
+  renameButton->setAccessibleName(QStringLiteral("Rename profile"));
+  deleteButton->setAccessibleName(QStringLiteral("Delete profile"));
+  copyTable->setAccessibleName(QStringLiteral("Copies"));
+  copyTable->setHorizontalHeaderLabels({QStringLiteral("Game"), QStringLiteral("Server"), QStringLiteral("Login"),
+    QStringLiteral("Character"), QStringLiteral("State")});
+  copyTable->horizontalHeader()->setStretchLastSection(true);
+  copyTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  copyTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+  copyTable->verticalHeader()->hide();
+  copyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  copyTable->setSelectionMode(QAbstractItemView::SingleSelection);
+  copyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  secondsApartBox->setAccessibleName(QStringLiteral("Seconds apart"));
+  secondsApartBox->setRange(1, 120);
+  secondsApartBox->setSuffix(QStringLiteral(" s apart"));
+  startButton->setObjectName(QStringLiteral("primary"));
+  limitLayout->setContentsMargins(0, 0, 0, 0);
+  limitLayout->setSpacing(4);
+
+  auto* profileRow = new QHBoxLayout;
+  profileRow->setSpacing(8);
+  profileRow->addWidget(new QLabel(QStringLiteral("Profile"), this));
+  profileRow->addWidget(profileList, 1);
+  profileRow->addWidget(newButton);
+  profileRow->addWidget(renameButton);
+  profileRow->addWidget(deleteButton);
+  auto* copyRow = new QHBoxLayout;
+  copyRow->setSpacing(8);
+  copyRow->addWidget(addButton);
+  copyRow->addWidget(removeButton);
+  copyRow->addWidget(frontButton);
+  copyRow->addStretch(1);
+  auto* startRow = new QHBoxLayout;
+  startRow->setSpacing(8);
+  startRow->addWidget(new QLabel(QStringLiteral("Start copies"), this));
+  startRow->addWidget(secondsApartBox);
+  startRow->addStretch(1);
+  startRow->addWidget(stopButton);
+  startRow->addWidget(startButton);
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(28, 20, 28, 20);
+  layout->setSpacing(12);
+  layout->addWidget(heading);
+  layout->addWidget(explanation);
+  layout->addLayout(profileRow);
+  layout->addWidget(copyTable, 1);
+  layout->addLayout(copyRow);
+  layout->addWidget(limitArea);
+  layout->addLayout(startRow);
+  layout->addWidget(note);
+
+  connect(profileList, &QComboBox::currentIndexChanged, this, [this] {
+    showSelectedProfile();
+    emit profileSelected(selectedProfile());
+  });
+  connect(newButton, &QPushButton::clicked, this, &SessionsPage::newProfile);
+  connect(renameButton, &QPushButton::clicked, this, &SessionsPage::renameProfile);
+  connect(deleteButton, &QPushButton::clicked, this, &SessionsPage::deleteProfile);
+  connect(addButton, &QPushButton::clicked, this, &SessionsPage::addCopy);
+  connect(removeButton, &QPushButton::clicked, this, &SessionsPage::removeCopy);
+  connect(copyTable, &QTableWidget::itemSelectionChanged, this, &SessionsPage::updateButtons);
+  connect(frontButton, &QPushButton::clicked, this, [this] {
+    emit bringToFrontRequested(selectedProfile(), copyTable->currentRow());
+  });
+  connect(startButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile()); });
+  connect(stopButton, &QPushButton::clicked, this, [this] { emit stopAllRequested(selectedProfile()); });
+  connect(secondsApartBox, &QSpinBox::valueChanged, this, &SessionsPage::secondsApartChanged);
+  updateButtons();
+}
+
+void SessionsPage::setProfiles(const QList<SessionProfile>& newProfiles, const QString& selected)
+{
+  profiles = newProfiles;
+  const QSignalBlocker blocker(profileList);
+  profileList->clear();
+  for (const SessionProfile& profile : profiles) {
+    profileList->addItem(profile.name);
+  }
+  const int index = profileList->findText(selected);
+  profileList->setCurrentIndex(index >= 0 ? index : (profiles.isEmpty() ? -1 : 0));
+  showSelectedProfile();
+}
+
+void SessionsPage::setChoices(const QList<SessionGameChoice>& newChoices)
+{
+  choices = newChoices;
+  showSelectedProfile();
+}
+
+void SessionsPage::setCopyStatuses(const QStringList& statuses)
+{
+  copyStatuses = statuses;
+  for (int row = 0; row < copyTable->rowCount(); row++) {
+    auto* item = copyTable->item(row, 4);
+    if (item != nullptr) {
+      item->setText(row < copyStatuses.size() ? copyStatuses[row] : QString());
+    }
+  }
+}
+
+void SessionsPage::setLimits(const QMap<QString, int>& limits, const QStringList& overriddenServers)
+{
+  while (QLayoutItem* item = limitLayout->takeAt(0)) {
+    delete item->widget();
+    delete item;
+  }
+  for (auto limit = limits.begin(); limit != limits.end(); ++limit) {
+    const QString server = limit.key();
+    limitLayout->addWidget(makeLabel(QStringLiteral("%1 allows %2 %3 at once, from the community's server list.").arg(server)
+      .arg(limit.value()).arg(limit.value() == 1 ? QStringLiteral("copy") : QStringLiteral("copies")), nullptr, limitArea));
+    auto* override = new QCheckBox(QStringLiteral("Let me start more copies than %1 allows").arg(server), limitArea);
+    override->setAccessibleName(QStringLiteral("Override %1 limit").arg(server));
+    override->setChecked(overriddenServers.contains(server));
+    limitLayout->addWidget(override);
+    auto* nudge = makeLabel(QStringLiteral("This server's owners asked players to run at most %1 %2 at once. Ankh will let you run "
+      "more, but the server may refuse or ban accounts that go over.").arg(limit.value())
+      .arg(limit.value() == 1 ? QStringLiteral("copy") : QStringLiteral("copies")), "secondary", limitArea);
+    nudge->setVisible(override->isChecked());
+    limitLayout->addWidget(nudge);
+    connect(override, &QCheckBox::toggled, this, [this, server, nudge](bool isChecked) {
+      nudge->setVisible(isChecked);
+      emit limitOverrideChanged(server, isChecked);
+    });
+  }
+  limitArea->setVisible(!limits.isEmpty());
+}
+
+void SessionsPage::setNote(const QString& text)
+{
+  note->setText(text);
+}
+
+void SessionsPage::setSecondsApart(int seconds)
+{
+  const QSignalBlocker blocker(secondsApartBox);
+  secondsApartBox->setValue(seconds);
+}
+
+QString SessionsPage::selectedProfile() const
+{
+  return profileList->currentText();
+}
+
+int SessionsPage::secondsApart() const
+{
+  return secondsApartBox->value();
+}
+
+int SessionsPage::selectedIndex() const
+{
+  return profileList->currentIndex();
+}
+
+QString SessionsPage::gameLabel(const QString& gameID) const
+{
+  for (const SessionGameChoice& choice : choices) {
+    if (choice.gameID == gameID) {
+      return choice.label;
+    }
+  }
+  return QStringLiteral("%1 (not installed)").arg(gameID);
+}
+
+void SessionsPage::showSelectedProfile()
+{
+  copyTable->setRowCount(0);
+  const int index = selectedIndex();
+  if (index >= 0) {
+    const SessionProfile& profile = profiles[index];
+    copyTable->setRowCount(profile.copies.size());
+    for (int row = 0; row < profile.copies.size(); row++) {
+      const SessionCopy& copy = profile.copies[row];
+      const QStringList cells = {gameLabel(copy.gameID), copy.server, copy.account.isEmpty() ? ownAccountLabel : copy.account,
+        copy.character.isEmpty() ? QStringLiteral("Character select") : copy.character,
+        row < copyStatuses.size() ? copyStatuses[row] : QString()};
+      for (int column = 0; column < cells.size(); column++) {
+        auto* cell = new QTableWidgetItem(cells[column]);
+        cell->setToolTip(cells[column]);
+        copyTable->setItem(row, column, cell);
+      }
+    }
+  }
+  updateButtons();
+}
+
+void SessionsPage::updateButtons()
+{
+  const bool hasProfile = selectedIndex() >= 0;
+  const bool hasCopies = hasProfile && !profiles[selectedIndex()].copies.isEmpty();
+  const bool hasRow = hasProfile && copyTable->currentRow() >= 0 && !copyTable->selectedItems().isEmpty();
+  renameButton->setEnabled(hasProfile);
+  deleteButton->setEnabled(hasProfile);
+  addButton->setEnabled(hasProfile);
+  removeButton->setEnabled(hasRow);
+  frontButton->setEnabled(hasRow);
+  startButton->setEnabled(hasCopies);
+  stopButton->setEnabled(hasCopies);
+}
+
+void SessionsPage::newProfile()
+{
+  bool isOk = false;
+  const QString name = QInputDialog::getText(this, QStringLiteral("New profile"), QStringLiteral("Name"), QLineEdit::Normal, QString(), &isOk);
+  if (!isOk) {
+    return;
+  }
+  const SessionProfile profile{name, {}};
+  const QString problem = sessionProfileProblem(profile, profiles);
+  if (!problem.isEmpty()) {
+    QMessageBox::warning(this, QStringLiteral("New profile"), problem);
+    return;
+  }
+  QList<SessionProfile> edited = profiles;
+  edited.append(profile);
+  emit profilesEdited(edited, name);
+}
+
+void SessionsPage::renameProfile()
+{
+  const int index = selectedIndex();
+  bool isOk = false;
+  const QString name = QInputDialog::getText(this, QStringLiteral("Rename profile"), QStringLiteral("Name"), QLineEdit::Normal,
+    profiles[index].name, &isOk);
+  if (!isOk || name == profiles[index].name) {
+    return;
+  }
+  QList<SessionProfile> others = profiles;
+  SessionProfile profile = others.takeAt(index);
+  profile.name = name;
+  const QString problem = sessionProfileProblem(profile, others);
+  if (!problem.isEmpty()) {
+    QMessageBox::warning(this, QStringLiteral("Rename profile"), problem);
+    return;
+  }
+  QList<SessionProfile> edited = profiles;
+  edited[index] = profile;
+  emit profilesEdited(edited, name);
+}
+
+void SessionsPage::deleteProfile()
+{
+  const int index = selectedIndex();
+  if (QMessageBox::question(this, QStringLiteral("Delete profile"), QStringLiteral("Delete the profile %1? Copies it started keep running.")
+      .arg(profiles[index].name)) != QMessageBox::Yes) {
+    return;
+  }
+  QList<SessionProfile> edited = profiles;
+  edited.removeAt(index);
+  emit profilesEdited(edited, edited.isEmpty() ? QString() : edited.first().name);
+}
+
+void SessionsPage::addCopy()
+{
+  const std::optional<SessionCopy> copy = askForCopy(choices, this);
+  if (!copy) {
+    return;
+  }
+  QList<SessionProfile> edited = profiles;
+  edited[selectedIndex()].copies.append(*copy);
+  emit profilesEdited(edited, selectedProfile());
+}
+
+void SessionsPage::removeCopy()
+{
+  QList<SessionProfile> edited = profiles;
+  edited[selectedIndex()].copies.removeAt(copyTable->currentRow());
+  emit profilesEdited(edited, selectedProfile());
+}
