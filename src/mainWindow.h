@@ -105,6 +105,7 @@ private:
   void startSessionProfile(const QString& profileName);
   void startSessionCopy(int startID);
   void stopSessionProfile(const QString& profileName);
+  QString describeCopy(const SessionCopy& copy) const;
   void bringSessionCopyToFront(const QString& profileName, int copyIndex);
   void refreshPluginState();
   void runPlan(const Game& game, const InstallPlan& plan);
@@ -161,6 +162,9 @@ private:
   QList<RunningCopy> runningCopies;
   int nextStartID = 1;
   QTimer sessionTimer;
+  static constexpr int stopWaitSeconds = 30;
+  inline static const QString closingState = QStringLiteral("Closing");
+  inline static const QString forcedState = QStringLiteral("Ended by Ankh");
   Game shownGame{};
   InstallJob* installJob = nullptr;
   class TurbineLauncher* launcher = nullptr;

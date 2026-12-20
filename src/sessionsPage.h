@@ -24,6 +24,7 @@ struct SessionServerChoice {
 struct SessionGameChoice {
   QString gameID;
   QString label;
+  QString title;
   bool takesCharacter = false;
   QList<SessionServerChoice> servers;
 };
@@ -62,11 +63,13 @@ private:
   void removeCopy();
   void updateButtons();
   int selectedIndex() const;
-  QString gameLabel(const QString& gameID) const;
+  QString copyGameLabel(const SessionCopy& copy) const;
 
   QList<SessionProfile> profiles;
   QList<SessionGameChoice> choices;
   QStringList copyStatuses;
+  QMap<QString, int> shownLimits;
+  QStringList shownOverrides;
   QComboBox* profileList;
   QPushButton* newButton;
   QPushButton* renameButton;
