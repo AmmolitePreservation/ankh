@@ -1,0 +1,50 @@
+#pragma once
+
+#include <QByteArray>
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+// One copy of a game that a profile starts: the game in Ankh's library, the world or community server it signs in to,
+// the saved login it signs in with (empty for the player's own account on the game's world), and the character it
+// enters the world as (empty to stop at character select).
+struct SessionCopy {
+  QString gameID;
+  QString server;
+  QString account;
+  QString character;
+};
+
+struct SessionProfile {
+  QString name;
+  QList<SessionCopy> copies;
+};
+
+// The profiles as Ankh keeps them, a JSON document; an empty document holds none.
+std::optional<QList<SessionProfile>> readSessionProfiles(const QByteArray& document, QString& problem);
+QByteArray writeSessionProfiles(const QList<SessionProfile>& profiles);
+// Why a profile cannot be kept beside the others, or an empty string.
+QString sessionProfileProblem(const SessionProfile& profile, const QList<SessionProfile>& others);
+QString sessionCharacterProblem(const QString& character);
+
+struct SessionStartPlan {
+  QList<int> starting;
+  QList<int> heldByLimit;
+};
+
+// Which of a profile's copies start, in the profile's order: those not running, except where a server's client limit,
+// counting the copies already running there, leaves no room and the player has not overridden that server's limit.
+SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<bool>& isRunning, const QMap<QString, int>& runningPerServer,
+  const QMap<QString, int>& clientLimits, const QStringList& overriddenServers);
+
+// The games a plan would run more than one copy of at once, counting the copies already running, among the games that
+// run one copy at a time.
+QStringList gamesOverOneCopy(const SessionProfile& profile, const SessionStartPlan& plan, const QMap<QString, int>& runningPerGame,
+  const QStringList& singleCopyGames);
+
+// Whether the game's login plugin enters the world as a character named at start, and the arguments that name it.
+bool takesCharacter(const QString& game, const QString& variant);
+QStringList characterArguments(const QString& game, const QString& variant, const QString& character);

@@ -64,6 +64,9 @@ qt_add_executable(ankh WIN32
   src/communityServerFeed.cpp
   src/communityServers.cpp
   src/gameLoginDialog.cpp
+  src/sessionProcesses.cpp
+  src/sessionProfiles.cpp
+  src/sessionsPage.cpp
   src/turbineLauncher.cpp
   src/mainWindow.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/ankh.rc
@@ -175,6 +178,11 @@ target_include_directories(communityServersTest PRIVATE src)
 target_link_libraries(communityServersTest PRIVATE Qt6::Test Qt6::Core)
 target_compile_definitions(communityServersTest PRIVATE "ANKH_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
 add_test(NAME communityServers COMMAND communityServersTest)
+
+qt_add_executable(sessionProfilesTest tests/sessionProfilesTest.cpp src/sessionProfiles.cpp src/fatal.cpp)
+target_include_directories(sessionProfilesTest PRIVATE src)
+target_link_libraries(sessionProfilesTest PRIVATE Qt6::Test Qt6::Widgets)
+add_test(NAME sessionProfiles COMMAND sessionProfilesTest)
 
 qt_add_executable(communityServerFeedTest tests/communityServerFeedTest.cpp src/communityServerFeed.cpp src/communityServers.cpp src/fatal.cpp)
 target_include_directories(communityServerFeedTest PRIVATE src)

@@ -6,6 +6,7 @@
 #include "installJob.h"
 #include "installLibrary.h"
 #include "palette.h"
+#include "sessionProfiles.h"
 #include "updateOffer.h"
 
 #include <QMap>
@@ -23,6 +24,8 @@ class QStackedWidget;
 class QSvgWidget;
 class SettingsPage;
 class SettingsPane;
+class SessionsPage;
+class QProcessEnvironment;
 class SignInDialog;
 class UpdateSheet;
 class UserMenuButton;
@@ -92,6 +95,17 @@ private:
   void startMuseumGame(const Game& game);
   void startMuseumProcess(const Game& game, const QString& program, const QString& launchGrant);
   void startPluginChange(const Game& game, const QStringList& optionalPluginNames);
+  QProcessEnvironment museumEnvironment(const Game& game, const QString& launchGrant) const;
+  void showSessions();
+  void saveSessionProfiles(const QList<SessionProfile>& profiles, const QString& selected);
+  QList<Game> installedMuseumGames() const;
+  QMap<QString, int> communityClientLimits(const Game& game) const;
+  void refreshSessionChoices();
+  void refreshSessionStates();
+  void startSessionProfile(const QString& profileName);
+  void startSessionCopy(int startID);
+  void stopSessionProfile(const QString& profileName);
+  void bringSessionCopyToFront(const QString& profileName, int copyIndex);
   void refreshPluginState();
   void runPlan(const Game& game, const InstallPlan& plan);
   void finishInstall(const QString& note);
@@ -133,6 +147,20 @@ private:
   QList<Package> packages;
   QList<AttachedGame> attachedGames;
   LibraryScan libraryScan;
+  // A copy a profile started or is about to start; processID is 0 until it runs, and state says why when it does not.
+  struct RunningCopy {
+    int startID;
+    QString profile;
+    SessionCopy copy;
+    qint64 processID = 0;
+    QString state;
+  };
+  SessionsPage* sessionsPage = nullptr;
+  QPushButton* sessionsNavigation = nullptr;
+  QList<SessionProfile> sessionProfiles;
+  QList<RunningCopy> runningCopies;
+  int nextStartID = 1;
+  QTimer sessionTimer;
   Game shownGame{};
   InstallJob* installJob = nullptr;
   class TurbineLauncher* launcher = nullptr;

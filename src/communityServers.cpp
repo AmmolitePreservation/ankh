@@ -146,6 +146,16 @@ CommunityServerList parseCommunityServers(const QByteArray& document, const QStr
       problems.append(QStringLiteral("%1 is listed twice, ignoring case; only the first is used").arg(server.name));
       continue;
     }
+    if (fields.contains(QStringLiteral("client_limit"))) {
+      const QString limit = fields.value(QStringLiteral("client_limit"));
+      bool isNumber = false;
+      const int value = limit.toInt(&isNumber);
+      if (isNumber && value >= 1 && limit == QString::number(value)) {
+        server.clientLimit = value;
+      } else {
+        problems.append(QStringLiteral("%1's client_limit '%2' is not a whole number from 1 up; no limit is used").arg(server.name, limit));
+      }
+    }
     servers.append(server);
   }
   if (reader.hasError()) {
