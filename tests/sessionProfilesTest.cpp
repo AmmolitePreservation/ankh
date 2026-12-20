@@ -116,6 +116,15 @@ private slots:
       QStringList({QStringLiteral("world4")}));
   }
 
+  void aRunningGamesServerComesFromAnkhsNameAndThenTheSignInServer()
+  {
+    QCOMPARE(serverOfProcess({{QStringLiteral("ankhServerName"), QStringLiteral("Pyreal")}}), QStringLiteral("Pyreal"));
+    QCOMPARE(serverOfProcess({{QStringLiteral("ankhPluginsSignInServer"), QStringLiteral("Coldeve")}}), QStringLiteral("Coldeve"));
+    QCOMPARE(serverOfProcess({{QStringLiteral("ankhServerName"), QStringLiteral("Coldeve")},
+      {QStringLiteral("ankhPluginsSignInServer"), QStringLiteral("Drunkenfell")}}), QStringLiteral("Coldeve"));
+    QCOMPARE(serverOfProcess({}), QString());
+  }
+
   void onlyAsheronsCallEntersTheWorldAsANamedCharacter()
   {
     QVERIFY(takesCharacter(QStringLiteral("Asheron's Call"), QStringLiteral("endOfRetail")));

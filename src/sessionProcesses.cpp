@@ -5,6 +5,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
+#include <winternl.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -65,7 +66,7 @@ bool endProcess(qint64 processID)
   return isEnded;
 }
 
-int countProcessesOf(const QString& programPath)
+QList<qint64> processesOf(const QString& programPath)
 {
   const QString wanted = QDir::toNativeSeparators(QFileInfo(programPath).absoluteFilePath());
   const QString wantedName = QFileInfo(programPath).fileName();
@@ -73,7 +74,7 @@ int countProcessesOf(const QString& programPath)
   if (snapshot == INVALID_HANDLE_VALUE) {
     fatal(QStringLiteral("Windows could not list the running programs (error %1).").arg(GetLastError()));
   }
-  int count = 0;
+  QList<qint64> processIDs;
   PROCESSENTRY32W entry{};
   entry.dwSize = sizeof(entry);
   for (BOOL hasEntry = Process32FirstW(snapshot, &entry); hasEntry; hasEntry = Process32NextW(snapshot, &entry)) {
@@ -88,10 +89,83 @@ int countProcessesOf(const QString& programPath)
     DWORD length = MAX_PATH * 4;
     if (QueryFullProcessImageNameW(process, 0, path, &length)
         && QString::fromWCharArray(path, int(length)).compare(wanted, Qt::CaseInsensitive) == 0) {
-      count++;
+      processIDs.append(entry.th32ProcessID);
     }
     CloseHandle(process);
   }
   CloseHandle(snapshot);
-  return count;
+  return processIDs;
+}
+
+bool requestProcessClose(qint64 processID)
+{
+  WindowSearch search{static_cast<DWORD>(processID), nullptr};
+  EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
+  if (search.window == nullptr) {
+    return false;
+  }
+  return PostMessageW(search.window, WM_CLOSE, 0, 0) != FALSE;
+}
+
+std::optional<QMap<QString, QString>> readProcessEnvironment(qint64 processID, const QStringList& names)
+{
+  HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(processID));
+  if (process == nullptr) {
+    return std::nullopt;
+  }
+  const auto read = [process](quint64 address, void* buffer, size_t size) {
+    SIZE_T done = 0;
+    return ReadProcessMemory(process, reinterpret_cast<LPCVOID>(address), buffer, size, &done) && done == size;
+  };
+  BOOL isWow64 = FALSE;
+  quint64 environment = 0;
+  quint64 environmentSize = 0;
+  bool isRead = IsWow64Process(process, &isWow64) != FALSE;
+  // A 32-bit game changes its environment through its own 32-bit process block, so that is the one to read.
+  if (isRead && isWow64) {
+    ULONG_PTR block32 = 0;
+    isRead = NtQueryInformationProcess(process, ProcessWow64Information, &block32, sizeof(block32), nullptr) == 0 && block32 != 0;
+    quint32 parameters = 0;
+    quint32 environment32 = 0;
+    quint32 size32 = 0;
+    isRead = isRead && read(block32 + 0x10, &parameters, sizeof(parameters)) && read(quint64(parameters) + 0x48, &environment32, sizeof(environment32))
+      && read(quint64(parameters) + 0x290, &size32, sizeof(size32));
+    environment = environment32;
+    environmentSize = size32;
+  } else if (isRead) {
+    PROCESS_BASIC_INFORMATION basic{};
+    isRead = NtQueryInformationProcess(process, ProcessBasicInformation, &basic, sizeof(basic), nullptr) == 0;
+    quint64 parameters = 0;
+    isRead = isRead && read(reinterpret_cast<quint64>(basic.PebBaseAddress) + 0x20, &parameters, sizeof(parameters))
+      && read(parameters + 0x80, &environment, sizeof(environment)) && read(parameters + 0x3F0, &environmentSize, sizeof(environmentSize));
+  }
+  QByteArray block;
+  if (isRead && environment != 0 && environmentSize > 0 && environmentSize <= 4 * 1024 * 1024) {
+    block.resize(qsizetype(environmentSize));
+    isRead = read(environment, block.data(), size_t(block.size()));
+  } else {
+    isRead = false;
+  }
+  CloseHandle(process);
+  if (!isRead) {
+    return std::nullopt;
+  }
+  QMap<QString, QString> values;
+  const auto* text = reinterpret_cast<const wchar_t*>(block.constData());
+  const qsizetype length = block.size() / qsizetype(sizeof(wchar_t));
+  for (qsizetype start = 0; start < length && text[start] != 0;) {
+    qsizetype end = start;
+    while (end < length && text[end] != 0) {
+      end++;
+    }
+    const QString entry = QString::fromWCharArray(text + start, int(end - start));
+    const qsizetype equals = entry.indexOf(QLatin1Char('='), 1);
+    for (const QString& name : names) {
+      if (equals > 0 && entry.left(equals).compare(name, Qt::CaseInsensitive) == 0) {
+        values.insert(name, entry.mid(equals + 1));
+      }
+    }
+    start = end + 1;
+  }
+  return values;
 }

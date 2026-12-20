@@ -158,6 +158,12 @@ QStringList gamesOverOneCopy(const SessionProfile& profile, const SessionStartPl
   return overrun;
 }
 
+QString serverOfProcess(const QMap<QString, QString>& environment)
+{
+  const QString named = environment.value(serverNameVariable);
+  return named.isEmpty() ? environment.value(signInServerVariable) : named;
+}
+
 bool takesCharacter(const QString& game, const QString& variant)
 {
   return game == QLatin1String("Asheron's Call") && variant == QLatin1String("endOfRetail");

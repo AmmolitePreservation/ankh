@@ -45,6 +45,14 @@ SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<boo
 QStringList gamesOverOneCopy(const SessionProfile& profile, const SessionStartPlan& plan, const QMap<QString, int>& runningPerGame,
   const QStringList& singleCopyGames);
 
+// Ankh names the server it starts a game for in the game's environment, so the copies running on a server can be
+// counted however they were started; the login plugin's own variable names a community server too.
+inline const QString serverNameVariable = QStringLiteral("ankhServerName");
+inline const QString signInServerVariable = QStringLiteral("ankhPluginsSignInServer");
+inline const QStringList serverVariables{serverNameVariable, signInServerVariable};
+// The server a running game was started for, from those variables; empty when it does not say.
+QString serverOfProcess(const QMap<QString, QString>& environment);
+
 // Whether the game's login plugin enters the world as a character named at start, and the arguments that name it.
 bool takesCharacter(const QString& game, const QString& variant);
 QStringList characterArguments(const QString& game, const QString& variant, const QString& character);

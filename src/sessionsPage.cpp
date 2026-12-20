@@ -248,6 +248,11 @@ void SessionsPage::setCopyStatuses(const QStringList& statuses)
 
 void SessionsPage::setLimits(const QMap<QString, int>& limits, const QStringList& overriddenServers)
 {
+  if (limits == shownLimits && overriddenServers == shownOverrides) {
+    return;
+  }
+  shownLimits = limits;
+  shownOverrides = overriddenServers;
   while (QLayoutItem* item = limitLayout->takeAt(0)) {
     delete item->widget();
     delete item;
@@ -299,14 +304,14 @@ int SessionsPage::selectedIndex() const
   return profileList->currentIndex();
 }
 
-QString SessionsPage::gameLabel(const QString& gameID) const
+QString SessionsPage::copyGameLabel(const SessionCopy& copy) const
 {
   for (const SessionGameChoice& choice : choices) {
-    if (choice.gameID == gameID) {
-      return choice.label;
+    if (choice.gameID == copy.gameID) {
+      return QStringLiteral("%1 (%2)").arg(choice.title, copy.server);
     }
   }
-  return QStringLiteral("%1 (not installed)").arg(gameID);
+  return QStringLiteral("%1 (not installed)").arg(copy.gameID);
 }
 
 void SessionsPage::showSelectedProfile()
@@ -318,7 +323,7 @@ void SessionsPage::showSelectedProfile()
     copyTable->setRowCount(profile.copies.size());
     for (int row = 0; row < profile.copies.size(); row++) {
       const SessionCopy& copy = profile.copies[row];
-      const QStringList cells = {gameLabel(copy.gameID), copy.server, copy.account.isEmpty() ? ownAccountLabel : copy.account,
+      const QStringList cells = {copyGameLabel(copy), copy.server, copy.account.isEmpty() ? ownAccountLabel : copy.account,
         copy.character.isEmpty() ? QStringLiteral("Character select") : copy.character,
         row < copyStatuses.size() ? copyStatuses[row] : QString()};
       for (int column = 0; column < cells.size(); column++) {
