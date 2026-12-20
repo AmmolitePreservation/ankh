@@ -4,6 +4,8 @@
 #include <QLabel>
 #include <QPointer>
 #include <QTableWidget>
+#include <QStyleOptionViewItem>
+#include <QTextLayout>
 #include <QtTest>
 
 namespace {
@@ -44,6 +46,48 @@ private slots:
     QCOMPARE(table->item(0, 0)->text(), QStringLiteral("Asheron's Call (Pyreal)"));
     QCOMPARE(table->item(1, 0)->text(), QStringLiteral("Asheron's Call (Coldeve)"));
     QCOMPARE(table->item(2, 0)->text(), QStringLiteral("world4 (not installed)"));
+  }
+
+  void everyCellShowsItsWholeTextAtTheLongestNames()
+  {
+    SessionsPage page;
+    page.resize(640, 600);
+    page.setChoices({asheronsCall()});
+    const QString login = QStringLiteral("claudetestuserwiththirtytwolettr");
+    const QString character = QStringLiteral("Brakk Ironhide the Unyielding Iv");
+    QCOMPARE(login.size(), 32);
+    QCOMPARE(character.size(), 32);
+    page.setProfiles({SessionProfile{QStringLiteral("Crew"), {SessionCopy{QStringLiteral("world9"), QStringLiteral("Coldeve"), login, character},
+      SessionCopy{QStringLiteral("world9"), QStringLiteral("Pyreal"), QString(), QString()}}}}, QStringLiteral("Crew"));
+    page.setCopyStatuses({QStringLiteral("Ended: it did not close, so Ankh ended it"), QStringLiteral("Held back: Coldeve allows 2 at once")});
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    auto* table = page.findChild<QTableWidget*>();
+    QVERIFY(table != nullptr);
+    QStyleOptionViewItem option;
+    option.font = table->font();
+    const int lineHeight = QFontMetrics(table->font()).height();
+    for (int row = 0; row < table->rowCount(); row++) {
+      for (int column = 0; column < table->columnCount(); column++) {
+        QTextLayout layout(table->item(row, column)->text(), table->font());
+        QTextOption wrapping;
+        wrapping.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(wrapping);
+        layout.beginLayout();
+        qreal needed = 0;
+        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+          line.setLineWidth(table->columnWidth(column) - 12);
+          needed += line.height();
+        }
+        layout.endLayout();
+        QVERIFY2(table->rowHeight(row) >= needed + 12, qPrintable(QStringLiteral("row %1 column %2: %3 of %4 pixels")
+          .arg(row).arg(column).arg(table->rowHeight(row)).arg(needed + 12)));
+        QCOMPARE(table->item(row, column)->toolTip(), table->item(row, column)->text());
+      }
+    }
+    QCOMPARE(table->item(0, 2)->text(), login);
+    QVERIFY(QFontMetrics(table->font()).horizontalAdvance(login) > table->columnWidth(2));
+    QVERIFY(table->itemDelegate()->sizeHint(option, table->model()->index(0, 2)).height() > 2 * lineHeight);
   }
 
   void theNudgeShowsOnlyWhileTheLimitIsOverridden()
