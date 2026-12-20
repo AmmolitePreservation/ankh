@@ -2,6 +2,7 @@
 
 #include "darkTitleBar.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -14,13 +15,71 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QPainter>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QTextLayout>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace {
 
 const QString ownAccountLabel = QStringLiteral("Your Ammolite account");
+const int cellMargin = 6;
+
+// Lays the text out in lines no wider than width, breaking between words where it can and inside a word, such as a
+// 32-letter login, where it must; returns the height of the lines.
+qreal layOutWrapped(QTextLayout& layout, qreal width)
+{
+  QTextOption option;
+  option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+  layout.setTextOption(option);
+  layout.beginLayout();
+  qreal height = 0;
+  for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+    line.setLineWidth(width);
+    line.setPosition(QPointF(0, height));
+    height += line.height();
+  }
+  layout.endLayout();
+  return height;
+}
+
+// Shows every cell's whole text, wrapped to its column, so no column cuts off a long login, character or state.
+class WrappingDelegate : public QStyledItemDelegate {
+public:
+  explicit WrappingDelegate(QTableWidget* table) : QStyledItemDelegate(table), table(table) {}
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    QStyleOptionViewItem item = option;
+    initStyleOption(&item, index);
+    const QString text = item.text;
+    item.text.clear();
+    const QWidget* widget = item.widget;
+    (widget != nullptr ? widget->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &item, painter, widget);
+    const QRectF area = QRectF(item.rect).adjusted(cellMargin, cellMargin, -cellMargin, -cellMargin);
+    QTextLayout layout(text, item.font);
+    const qreal height = layOutWrapped(layout, area.width());
+    painter->save();
+    painter->setPen(item.palette.color(item.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+    layout.draw(painter, QPointF(area.left(), area.top() + (area.height() - height) / 2));
+    painter->restore();
+  }
+
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    const int width = table->columnWidth(index.column());
+    QTextLayout layout(index.data(Qt::DisplayRole).toString(), option.font);
+    const qreal height = layOutWrapped(layout, width - 2 * cellMargin);
+    return QSize(width, int(std::ceil(height)) + 2 * cellMargin);
+  }
+
+private:
+  QTableWidget* table;
+};
 
 QLabel* makeLabel(const QString& text, const char* role, QWidget* parent)
 {
@@ -151,10 +210,11 @@ SessionsPage::SessionsPage(QWidget* parent)
   copyTable->setAccessibleName(QStringLiteral("Copies"));
   copyTable->setHorizontalHeaderLabels({QStringLiteral("Game"), QStringLiteral("Server"), QStringLiteral("Login"),
     QStringLiteral("Character"), QStringLiteral("State")});
-  copyTable->horizontalHeader()->setStretchLastSection(true);
-  copyTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-  copyTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+  copyTable->setItemDelegate(new WrappingDelegate(copyTable));
+  copyTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  copyTable->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
   copyTable->verticalHeader()->hide();
+  connect(copyTable->horizontalHeader(), &QHeaderView::sectionResized, copyTable, [this] { copyTable->resizeRowsToContents(); });
   copyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   copyTable->setSelectionMode(QAbstractItemView::SingleSelection);
   copyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -242,6 +302,7 @@ void SessionsPage::setCopyStatuses(const QStringList& statuses)
     auto* item = copyTable->item(row, 4);
     if (item != nullptr) {
       item->setText(row < copyStatuses.size() ? copyStatuses[row] : QString());
+      item->setToolTip(item->text());
     }
   }
 }
