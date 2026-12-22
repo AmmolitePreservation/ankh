@@ -189,6 +189,7 @@ SessionsPage::SessionsPage(QWidget* parent)
     newButton(new QPushButton(QStringLiteral("New"), this)),
     renameButton(new QPushButton(QStringLiteral("Rename"), this)),
     deleteButton(new QPushButton(QStringLiteral("Delete"), this)),
+    importButton(new QPushButton(QStringLiteral("Import from ThwargLauncher"), this)),
     copyTable(new QTableWidget(0, 5, this)),
     addButton(new QPushButton(QStringLiteral("Add copy"), this)),
     removeButton(new QPushButton(QStringLiteral("Remove copy"), this)),
@@ -232,6 +233,8 @@ SessionsPage::SessionsPage(QWidget* parent)
   profileRow->addWidget(newButton);
   profileRow->addWidget(renameButton);
   profileRow->addWidget(deleteButton);
+  profileRow->addWidget(importButton);
+  importButton->hide();
   auto* copyRow = new QHBoxLayout;
   copyRow->setSpacing(8);
   copyRow->addWidget(addButton);
@@ -264,6 +267,7 @@ SessionsPage::SessionsPage(QWidget* parent)
   connect(newButton, &QPushButton::clicked, this, &SessionsPage::newProfile);
   connect(renameButton, &QPushButton::clicked, this, &SessionsPage::renameProfile);
   connect(deleteButton, &QPushButton::clicked, this, &SessionsPage::deleteProfile);
+  connect(importButton, &QPushButton::clicked, this, &SessionsPage::importRequested);
   connect(addButton, &QPushButton::clicked, this, &SessionsPage::addCopy);
   connect(removeButton, &QPushButton::clicked, this, &SessionsPage::removeCopy);
   connect(copyTable, &QTableWidget::itemSelectionChanged, this, &SessionsPage::updateButtons);
@@ -348,6 +352,11 @@ void SessionsPage::setSecondsApart(int seconds)
 {
   const QSignalBlocker blocker(secondsApartBox);
   secondsApartBox->setValue(seconds);
+}
+
+void SessionsPage::setImportOffered(bool isOffered)
+{
+  importButton->setVisible(isOffered);
 }
 
 QString SessionsPage::selectedProfile() const

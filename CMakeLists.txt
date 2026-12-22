@@ -66,6 +66,7 @@ qt_add_executable(ankh WIN32
   src/gameLoginDialog.cpp
   src/sessionProcesses.cpp
   src/sessionProfiles.cpp
+  src/thwargLauncherImport.cpp
   src/sessionsPage.cpp
   src/turbineLauncher.cpp
   src/mainWindow.cpp
@@ -194,6 +195,10 @@ qt_add_executable(sessionProfilesTest tests/sessionProfilesTest.cpp src/sessionP
 target_include_directories(sessionProfilesTest PRIVATE src)
 target_link_libraries(sessionProfilesTest PRIVATE Qt6::Test Qt6::Widgets)
 add_test(NAME sessionProfiles COMMAND sessionProfilesTest)
+qt_add_executable(thwargLauncherImportTest tests/thwargLauncherImportTest.cpp src/thwargLauncherImport.cpp src/sessionProfiles.cpp src/communityServers.cpp src/fatal.cpp)
+target_include_directories(thwargLauncherImportTest PRIVATE src)
+target_link_libraries(thwargLauncherImportTest PRIVATE Qt6::Test Qt6::Widgets)
+add_test(NAME thwargLauncherImport COMMAND thwargLauncherImportTest)
 
 qt_add_executable(communityServerFeedTest tests/communityServerFeedTest.cpp src/communityServerFeed.cpp src/communityServers.cpp src/fatal.cpp)
 target_include_directories(communityServerFeedTest PRIVATE src)

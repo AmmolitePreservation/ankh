@@ -20,6 +20,7 @@
 #include "sessionProcesses.h"
 #include "sessionsPage.h"
 #include "signInDialog.h"
+#include "thwargLauncherImport.h"
 #include "updateOffer.h"
 #include "turbineLauncher.h"
 #include "updateSheet.h"
@@ -293,6 +294,7 @@ MainWindow::MainWindow()
     }
     settings.setValue(QStringLiteral("sessions/limitOverrides"), overridden);
   });
+  connect(sessionsPage, &SessionsPage::importRequested, this, &MainWindow::importThwargLauncher);
   connect(sessionsPage, &SessionsPage::startRequested, this, &MainWindow::startSessionProfile);
   connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
   connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
@@ -1041,6 +1043,75 @@ void MainWindow::refreshSessionChoices()
     choices.append(choice);
   }
   sessionsPage->setChoices(choices);
+  sessionsPage->setImportOffered(thwargLauncherGame() && QDir(thwargLauncherFolder()).exists(QStringLiteral("Accounts.txt")));
+}
+
+std::optional<Game> MainWindow::thwargLauncherGame() const
+{
+  for (const Game& game : installedMuseumGames()) {
+    if (game.title == QStringLiteral("Asheron's Call") && communityServerSourceFor(game.title, game.variant) != nullptr) {
+      return game;
+    }
+  }
+  return std::nullopt;
+}
+
+void MainWindow::importThwargLauncher()
+{
+  const std::optional<Game> game = thwargLauncherGame();
+  if (!game) {
+    return;
+  }
+  const CommunityServerSource* source = communityServerSourceFor(game->title, game->variant);
+  QStringList servers;
+  for (const CommunityServer& server : parseCommunityServers(communityFeed->document(*source), source->emulator).servers) {
+    servers.append(server.name);
+  }
+  const QDir folder(thwargLauncherFolder());
+  const auto contentsOf = [](const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+  QMap<QString, QByteArray> files;
+  const QDir profileFolder(folder.absoluteFilePath(QStringLiteral("Profiles")));
+  for (const QFileInfo& file : profileFolder.entryInfoList({QStringLiteral("*.txt")}, QDir::Files)) {
+    files.insert(file.completeBaseName(), contentsOf(file.absoluteFilePath()));
+  }
+  const ThwargLauncherImport taken = readThwargLauncher(contentsOf(folder.absoluteFilePath(QStringLiteral("Accounts.txt"))), files, game->id, servers);
+  const QString title = QStringLiteral("Import from ThwargLauncher");
+  if (taken.profiles.isEmpty()) {
+    const QStringList lines = QStringList{QStringLiteral("ThwargLauncher has no profile with a server and an account ticked that Ankh can start.")}
+      + taken.notes;
+    QMessageBox::information(this, title, lines.join(QLatin1Char('\n')));
+    return;
+  }
+  QStringList names;
+  for (const SessionProfile& profile : taken.profiles) {
+    names.append(QStringLiteral("%1 (%2 %3)").arg(profile.name).arg(profile.copies.size())
+      .arg(profile.copies.size() == 1 ? QStringLiteral("copy") : QStringLiteral("copies")));
+  }
+  QString text = QStringLiteral("Take over these profiles, and the %1 %2 they sign in with?\n\n%3\n\nThe passwords go into Windows "
+    "Credential Manager, for your Windows account only. ThwargLauncher and its files stay as they are.").arg(taken.logins.size())
+    .arg(taken.logins.size() == 1 ? QStringLiteral("login") : QStringLiteral("logins"), names.join(QLatin1Char('\n')));
+  if (!taken.notes.isEmpty()) {
+    text += QStringLiteral("\n\n") + taken.notes.join(QLatin1Char('\n'));
+  }
+  if (QMessageBox::question(this, title, text) != QMessageBox::Yes) {
+    return;
+  }
+  for (const ThwargLauncherImport::Login& login : taken.logins) {
+    GameLoginStore(game->title, game->variant, login.server).save(login.account, login.password);
+  }
+  QList<SessionProfile> edited = sessionProfiles;
+  for (SessionProfile profile : taken.profiles) {
+    const QString name = profile.name;
+    for (int number = 2; !sessionProfileProblem(profile, edited).isEmpty(); number++) {
+      profile.name = QStringLiteral("%1 %2").arg(name).arg(number);
+    }
+    edited.append(profile);
+  }
+  saveSessionProfiles(edited, edited.last().name);
+  refreshSessionChoices();
 }
 
 void MainWindow::refreshSessionStates()

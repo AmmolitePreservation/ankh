@@ -42,6 +42,8 @@ public:
   void setLimits(const QMap<QString, int>& limits, const QStringList& overriddenServers);
   void setNote(const QString& note);
   void setSecondsApart(int seconds);
+  // ThwargLauncher's files are there to take over.
+  void setImportOffered(bool isOffered);
   QString selectedProfile() const;
   int secondsApart() const;
 
@@ -53,6 +55,7 @@ signals:
   void bringToFrontRequested(const QString& profileName, int copyIndex);
   void limitOverrideChanged(const QString& server, bool isOverridden);
   void secondsApartChanged(int seconds);
+  void importRequested();
 
 private:
   void showSelectedProfile();
@@ -74,6 +77,7 @@ private:
   QPushButton* newButton;
   QPushButton* renameButton;
   QPushButton* deleteButton;
+  QPushButton* importButton;
   QTableWidget* copyTable;
   QPushButton* addButton;
   QPushButton* removeButton;

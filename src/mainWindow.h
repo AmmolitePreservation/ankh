@@ -101,6 +101,9 @@ private:
   QList<Game> installedMuseumGames() const;
   QMap<QString, int> communityClientLimits(const Game& game) const;
   void refreshSessionChoices();
+  // The installed game ThwargLauncher starts copies of, and its community servers.
+  std::optional<Game> thwargLauncherGame() const;
+  void importThwargLauncher();
   void refreshSessionStates();
   void startSessionProfile(const QString& profileName);
   void startSessionCopy(int startID);
