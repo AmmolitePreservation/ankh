@@ -17,6 +17,7 @@
 #include "libraryPane.h"
 #include "settingsPage.h"
 #include "settingsPane.h"
+#include "sessionHealing.h"
 #include "sessionProcesses.h"
 #include "sessionsPage.h"
 #include "signInDialog.h"
@@ -286,6 +287,15 @@ MainWindow::MainWindow()
   connect(sessionsPage, &SessionsPage::secondsApartChanged, this, [this](int seconds) {
     settings.setValue(QStringLiteral("sessions/secondsApart"), seconds);
   });
+  connect(sessionsPage, &SessionsPage::keptRunningChanged, this, [this](const QString& profileName, bool isKeptRunning) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.isKeptRunning = isKeptRunning;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
   connect(sessionsPage, &SessionsPage::limitOverrideChanged, this, [this](const QString& server, bool isOverridden) {
     QStringList overridden = settings.value(QStringLiteral("sessions/limitOverrides")).toStringList();
     overridden.removeAll(server);
@@ -299,7 +309,11 @@ MainWindow::MainWindow()
   connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
   connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
   sessionTimer.setInterval(2000);
-  connect(&sessionTimer, &QTimer::timeout, this, &MainWindow::refreshSessionStates);
+  connect(&sessionTimer, &QTimer::timeout, this, [this] {
+    healSessions();
+    refreshSessionStates();
+  });
+  sessionClock.start();
   sessionTimer.start();
   connect(settingsButton, &QPushButton::clicked, this, [this] { showSettings(0); });
   connect(settingsPane, &SettingsPane::sectionSelected, settingsPage, &SettingsPage::showSection);
@@ -1139,8 +1153,13 @@ void MainWindow::refreshSessionStates()
         status = running.state;
       } else if (isProcessRunning(running.processID)) {
         status = (running.state == closingState ? QStringLiteral("Closing (process %1)") : QStringLiteral("Running (process %1)")).arg(running.processID);
+        if (running.silentSince) {
+          status = QStringLiteral("Not answering for %1 s (process %2)").arg((sessionClock.elapsed() - *running.silentSince) / 1000).arg(running.processID);
+        }
+      } else if (running.state == forcedState) {
+        status = QStringLiteral("Ended: it did not close, so Ankh ended it");
       } else {
-        status = running.state == forcedState ? QStringLiteral("Ended: it did not close, so Ankh ended it") : QStringLiteral("Ended");
+        status = running.state.isEmpty() ? QStringLiteral("Ended") : running.state;
       }
       break;
     }
@@ -1259,6 +1278,53 @@ void MainWindow::startSessionProfile(const QString& profileName)
   refreshSessionStates();
 }
 
+// The copies of the profiles that are kept running: a frozen one is ended, and one that crashed or was ended starts again.
+void MainWindow::healSessions()
+{
+  const qint64 now = sessionClock.elapsed();
+  for (RunningCopy& running : runningCopies) {
+    if (running.process == nullptr || running.state == closingState || running.state == forcedState) {
+      continue;
+    }
+    const bool isRunning = running.process->isRunning();
+    if (!isRunning || isProcessAnswering(running.processID)) {
+      running.silentSince.reset();
+    } else if (!running.silentSince) {
+      running.silentSince = now;
+    }
+    const bool isKeptRunning = std::any_of(sessionProfiles.begin(), sessionProfiles.end(),
+      [&running](const SessionProfile& profile) { return profile.name == running.profile && profile.isKeptRunning; });
+    if (!isKeptRunning) {
+      continue;
+    }
+    CopyHealth health{isRunning, running.process->exitCode().value_or(0), running.silentSince ? (now - *running.silentSince) / 1000 : 0, {}};
+    for (qint64 at : running.restartedAt) {
+      health.restartsAgo.append((now - at) / 1000);
+    }
+    switch (healingFor(health)) {
+    case Healing::leaveAlone:
+      break;
+    case Healing::end:
+      endProcess(running.processID);
+      break;
+    case Healing::startAgain: {
+      running.state = QStringLiteral("Waiting to start again: it %1").arg(describeEnd(health.exitCode));
+      running.restartedAt.append(now);
+      running.processID = 0;
+      running.process.reset();
+      const int startID = running.startID;
+      QTimer::singleShot(restartDelaySeconds * 1000, this, [this, startID] { startSessionCopy(startID); });
+      break;
+    }
+    case Healing::giveUp:
+      running.state = QStringLiteral("Left alone: it %1, for the %2th time in %3 minutes").arg(describeEnd(health.exitCode))
+        .arg(restartsAllowed + 1).arg(restartWindowSeconds / 60);
+      running.process.reset();
+      break;
+    }
+  }
+}
+
 void MainWindow::startSessionCopy(int startID)
 {
   const auto running = std::find_if(runningCopies.begin(), runningCopies.end(), [&](const RunningCopy& copy) { return copy.startID == startID; });
@@ -1300,6 +1366,8 @@ void MainWindow::startSessionCopy(int startID)
     for (RunningCopy& entry : runningCopies) {
       if (entry.startID == startID) {
         entry.processID = isStarted ? processID : 0;
+        entry.process = isStarted ? WatchedProcess::watch(processID) : nullptr;
+        entry.silentSince.reset();
         entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
       }
     }

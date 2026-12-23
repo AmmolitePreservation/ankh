@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
 #include <optional>
 #include <QtGlobal>
 
@@ -18,6 +19,27 @@ bool endProcess(qint64 processID);
 QList<qint64> processesOf(const QString& programPath);
 // Asks each of the process's top-level windows to close, as its close button does; false when it has none.
 bool requestProcessClose(qint64 processID);
+// Whether the process's main window reads its messages; true while it has none.
+bool isProcessAnswering(qint64 processID);
+
+// A process held from its start on, so what it ended with can be read, and its number cannot come to mean another one.
+class WatchedProcess {
+public:
+  // Null when the process is gone already or Windows refuses.
+  static std::shared_ptr<WatchedProcess> watch(qint64 processID);
+  ~WatchedProcess();
+  WatchedProcess(const WatchedProcess&) = delete;
+  WatchedProcess& operator=(const WatchedProcess&) = delete;
+
+  bool isRunning() const;
+  // What it ended with; std::nullopt while it runs.
+  std::optional<quint32> exitCode() const;
+
+private:
+  explicit WatchedProcess(void* handle);
+  void* handle;
+};
+
 // The values of these variables in the process's environment as it is now, 32-bit and 64-bit processes alike; empty
 // when the process has ended or cannot be read.
 std::optional<QMap<QString, QString>> readProcessEnvironment(qint64 processID, const QStringList& names);

@@ -42,6 +42,43 @@ bool isProcessRunning(qint64 processID)
   return isRunning;
 }
 
+bool isProcessAnswering(qint64 processID)
+{
+  WindowSearch search{static_cast<DWORD>(processID), nullptr};
+  EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
+  return search.window == nullptr || !IsHungAppWindow(search.window);
+}
+
+std::shared_ptr<WatchedProcess> WatchedProcess::watch(qint64 processID)
+{
+  HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(processID));
+  return process == nullptr ? nullptr : std::shared_ptr<WatchedProcess>(new WatchedProcess(process));
+}
+
+WatchedProcess::WatchedProcess(void* newHandle)
+  : handle(newHandle)
+{
+}
+
+WatchedProcess::~WatchedProcess()
+{
+  CloseHandle(handle);
+}
+
+bool WatchedProcess::isRunning() const
+{
+  return WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+}
+
+std::optional<quint32> WatchedProcess::exitCode() const
+{
+  DWORD code = 0;
+  if (isRunning() || !GetExitCodeProcess(handle, &code)) {
+    return std::nullopt;
+  }
+  return code;
+}
+
 bool bringProcessToFront(qint64 processID)
 {
   WindowSearch search{static_cast<DWORD>(processID), nullptr};

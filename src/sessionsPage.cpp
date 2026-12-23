@@ -195,6 +195,7 @@ SessionsPage::SessionsPage(QWidget* parent)
     removeButton(new QPushButton(QStringLiteral("Remove copy"), this)),
     frontButton(new QPushButton(QStringLiteral("Bring to front"), this)),
     secondsApartBox(new QSpinBox(this)),
+    keptRunningBox(new QCheckBox(QStringLiteral("Start a copy again when it crashes or stops answering"), this)),
     startButton(new QPushButton(QStringLiteral("Start"), this)),
     stopButton(new QPushButton(QStringLiteral("Stop all"), this)),
     limitArea(new QWidget(this)),
@@ -222,6 +223,8 @@ SessionsPage::SessionsPage(QWidget* parent)
   secondsApartBox->setAccessibleName(QStringLiteral("Seconds apart"));
   secondsApartBox->setRange(1, 120);
   secondsApartBox->setSuffix(QStringLiteral(" s apart"));
+  keptRunningBox->setToolTip(QStringLiteral("A copy you close stays closed. A game that has not answered for two minutes is ended "
+    "first. After three times in ten minutes Ankh leaves a copy alone."));
   startButton->setObjectName(QStringLiteral("primary"));
   limitLayout->setContentsMargins(0, 0, 0, 0);
   limitLayout->setSpacing(4);
@@ -257,6 +260,7 @@ SessionsPage::SessionsPage(QWidget* parent)
   layout->addWidget(copyTable, 1);
   layout->addLayout(copyRow);
   layout->addWidget(limitArea);
+  layout->addWidget(keptRunningBox);
   layout->addLayout(startRow);
   layout->addWidget(note);
 
@@ -277,6 +281,7 @@ SessionsPage::SessionsPage(QWidget* parent)
   connect(startButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile()); });
   connect(stopButton, &QPushButton::clicked, this, [this] { emit stopAllRequested(selectedProfile()); });
   connect(secondsApartBox, &QSpinBox::valueChanged, this, &SessionsPage::secondsApartChanged);
+  connect(keptRunningBox, &QCheckBox::toggled, this, [this](bool isChecked) { emit keptRunningChanged(selectedProfile(), isChecked); });
   updateButtons();
 }
 
@@ -409,6 +414,9 @@ void SessionsPage::showSelectedProfile()
 void SessionsPage::updateButtons()
 {
   const bool hasProfile = selectedIndex() >= 0;
+  const QSignalBlocker blocker(keptRunningBox);
+  keptRunningBox->setEnabled(hasProfile);
+  keptRunningBox->setChecked(hasProfile && profiles[selectedIndex()].isKeptRunning);
   const bool hasCopies = hasProfile && !profiles[selectedIndex()].copies.isEmpty();
   const bool hasRow = hasProfile && copyTable->currentRow() >= 0 && !copyTable->selectedItems().isEmpty();
   renameButton->setEnabled(hasProfile);

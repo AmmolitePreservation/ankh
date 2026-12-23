@@ -21,6 +21,8 @@ struct SessionCopy {
 struct SessionProfile {
   QString name;
   QList<SessionCopy> copies;
+  // A copy that crashes or stops answering is started again.
+  bool isKeptRunning = false;
 };
 
 // The profiles as Ankh keeps them, a JSON document; an empty document holds none.

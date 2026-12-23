@@ -6,9 +6,11 @@
 #include "installJob.h"
 #include "installLibrary.h"
 #include "palette.h"
+#include "sessionProcesses.h"
 #include "sessionProfiles.h"
 #include "updateOffer.h"
 
+#include <QElapsedTimer>
 #include <QMap>
 #include <QSettings>
 #include <QTimer>
@@ -107,6 +109,7 @@ private:
   void refreshSessionStates();
   void startSessionProfile(const QString& profileName);
   void startSessionCopy(int startID);
+  void healSessions();
   void stopSessionProfile(const QString& profileName);
   QString describeCopy(const SessionCopy& copy) const;
   void bringSessionCopyToFront(const QString& profileName, int copyIndex);
@@ -158,14 +161,21 @@ private:
     SessionCopy copy;
     qint64 processID = 0;
     QString state;
+    // From the start of the game on; null when it was gone before Ankh could look.
+    std::shared_ptr<WatchedProcess> process;
+    // When its window stopped answering, and when Ankh started it again, by sessionClock's milliseconds.
+    std::optional<qint64> silentSince;
+    QList<qint64> restartedAt;
   };
   SessionsPage* sessionsPage = nullptr;
   QPushButton* sessionsNavigation = nullptr;
   QList<SessionProfile> sessionProfiles;
   QList<RunningCopy> runningCopies;
   int nextStartID = 1;
+  QElapsedTimer sessionClock;
   QTimer sessionTimer;
   static constexpr int stopWaitSeconds = 30;
+  static constexpr int restartDelaySeconds = 10;
   inline static const QString closingState = QStringLiteral("Closing");
   inline static const QString forcedState = QStringLiteral("Ended by Ankh");
   Game shownGame{};
