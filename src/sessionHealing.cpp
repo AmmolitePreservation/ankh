@@ -5,13 +5,23 @@
 Healing healingFor(const CopyHealth& health)
 {
   if (health.isRunning) {
-    return health.silentSeconds >= silentSecondsAllowed ? Healing::end : Healing::leaveAlone;
+    const bool isLost = health.silentSeconds >= silentSecondsAllowed || health.unheardSeconds >= unheardSecondsAllowed ||
+      health.droppedSeconds >= droppedSecondsAllowed;
+    return isLost ? Healing::end : Healing::leaveAlone;
   }
   if (health.exitCode == 0) {
     return Healing::leaveAlone;
   }
   const auto recent = std::count_if(health.restartsAgo.begin(), health.restartsAgo.end(), [](qint64 ago) { return ago < restartWindowSeconds; });
   return recent < restartsAllowed ? Healing::startAgain : Healing::giveUp;
+}
+
+QString describeEnding(const CopyHealth& health)
+{
+  if (health.silentSeconds >= silentSecondsAllowed) {
+    return QStringLiteral("stopped answering");
+  }
+  return health.unheardSeconds >= unheardSecondsAllowed ? QStringLiteral("heard nothing from its server") : QStringLiteral("lost its server");
 }
 
 QString describeEnd(quint32 exitCode)

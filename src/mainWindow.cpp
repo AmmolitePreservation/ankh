@@ -1311,6 +1311,14 @@ void MainWindow::askSessions()
         // A game busy loading does not answer; what it said last stands.
         if (entry.processID == processID && report) {
           entry.report = report;
+          entry.wasInWorld = entry.wasInWorld || isInWorld(*report);
+          const bool isDropped = entry.wasInWorld && !isPastSignIn(*report) && report->screen != QLatin1String("unknown") &&
+            processInFront() != processID;
+          if (!isDropped) {
+            entry.droppedSince.reset();
+          } else if (!entry.droppedSince) {
+            entry.droppedSince = sessionClock.elapsed();
+          }
         }
       }
     });
@@ -1455,7 +1463,12 @@ void MainWindow::healSessions()
     if (!isKeptRunning) {
       continue;
     }
-    CopyHealth health{isRunning, running.process->exitCode().value_or(0), running.silentSince ? (now - *running.silentSince) / 1000 : 0, {}};
+    CopyHealth health;
+    health.isRunning = isRunning;
+    health.exitCode = running.process->exitCode().value_or(0);
+    health.silentSeconds = running.silentSince ? (now - *running.silentSince) / 1000 : 0;
+    health.unheardSeconds = running.report && isInWorld(*running.report) ? running.report->unheardSeconds.value_or(0) : 0;
+    health.droppedSeconds = running.droppedSince ? (now - *running.droppedSince) / 1000 : 0;
     for (qint64 at : running.restartedAt) {
       health.restartsAgo.append((now - at) / 1000);
     }
@@ -1463,10 +1476,12 @@ void MainWindow::healSessions()
     case Healing::leaveAlone:
       break;
     case Healing::end:
+      running.endReason = describeEnding(health);
       endProcess(running.processID);
       break;
     case Healing::startAgain: {
-      running.state = QStringLiteral("Waiting to start again: it %1").arg(describeEnd(health.exitCode));
+      running.state = QStringLiteral("Waiting to start again: it %1").arg(running.endReason.isEmpty() ? describeEnd(health.exitCode)
+        : running.endReason);
       running.restartedAt.append(now);
       running.processID = 0;
       running.process.reset();
@@ -1475,8 +1490,8 @@ void MainWindow::healSessions()
       break;
     }
     case Healing::giveUp:
-      running.state = QStringLiteral("Left alone: it %1, for the %2th time in %3 minutes").arg(describeEnd(health.exitCode))
-        .arg(restartsAllowed + 1).arg(restartWindowSeconds / 60);
+      running.state = QStringLiteral("Left alone: it %1, for the %2th time in %3 minutes")
+        .arg(running.endReason.isEmpty() ? describeEnd(health.exitCode) : running.endReason).arg(restartsAllowed + 1).arg(restartWindowSeconds / 60);
       running.process.reset();
       break;
     }
@@ -1527,6 +1542,9 @@ void MainWindow::startSessionCopy(int startID)
         entry.process = isStarted ? WatchedProcess::watch(processID) : nullptr;
         entry.silentSince.reset();
         entry.report.reset();
+        entry.wasInWorld = false;
+        entry.droppedSince.reset();
+        entry.endReason.clear();
         entry.place = QRect();
         entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
       }

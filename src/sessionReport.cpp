@@ -28,7 +28,10 @@ std::optional<SessionReport> parseSessionReport(const QByteArray& line)
   }
   static const QStringList screens = {QStringLiteral("unknown"), QStringLiteral("starting"), QStringLiteral("signIn"),
     QStringLiteral("characters"), QStringLiteral("entering"), QStringLiteral("world")};
-  const SessionReport report{QString::fromLatin1(fields.value("screen")), QString::fromLatin1(fields.value("character"))};
+  bool isHeard = false;
+  const qint64 unheard = fields.value("heard").toLongLong(&isHeard);
+  const SessionReport report{QString::fromLatin1(fields.value("screen")), QString::fromLatin1(fields.value("character")),
+    isHeard ? std::optional<qint64>(unheard) : std::nullopt};
   if (!screens.contains(report.screen)) {
     return std::nullopt;
   }
@@ -50,7 +53,19 @@ QString describeSession(const SessionReport& report)
   if (report.screen == QLatin1String("entering")) {
     return QStringLiteral("Entering the world") + as;
   }
-  return report.screen == QLatin1String("world") ? QStringLiteral("In the world") + as : QString();
+  if (!isInWorld(report)) {
+    return QString();
+  }
+  // Every game hears from its server at least twice a minute.
+  constexpr qint64 noticeableSeconds = 45;
+  const qint64 unheard = report.unheardSeconds.value_or(0);
+  return QStringLiteral("In the world") + as + (unheard < noticeableSeconds ? QString()
+    : QStringLiteral(", nothing from the server for %1 seconds").arg(unheard));
+}
+
+bool isInWorld(const SessionReport& report)
+{
+  return report.screen == QLatin1String("world");
 }
 
 bool isPastSignIn(const SessionReport& report)

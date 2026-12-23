@@ -196,7 +196,7 @@ SessionsPage::SessionsPage(QWidget* parent)
     frontButton(new QPushButton(QStringLiteral("Bring to front"), this)),
     secondsApartBox(new QSpinBox(this)),
     arrangedBox(new QCheckBox(QStringLiteral("Share the screen: one game large, the others small beside it"), this)),
-    keptRunningBox(new QCheckBox(QStringLiteral("Start a copy again when it crashes or stops answering"), this)),
+    keptRunningBox(new QCheckBox(QStringLiteral("Start a copy again when it crashes, stops answering or loses its server"), this)),
     startButton(new QPushButton(QStringLiteral("Start"), this)),
     stopButton(new QPushButton(QStringLiteral("Stop all"), this)),
     limitArea(new QWidget(this)),

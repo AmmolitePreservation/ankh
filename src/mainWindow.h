@@ -175,6 +175,11 @@ private:
     QList<qint64> restartedAt;
     // What the game last said; std::nullopt before it has, and of one that does not.
     std::optional<SessionReport> report;
+    // It has been in the world since it started, and since when it is back at the sign-in screen with nobody at it.
+    bool wasInWorld = false;
+    std::optional<qint64> droppedSince;
+    // Why Ankh ended it, until it is started again.
+    QString endReason;
     // Where Ankh has put its window; empty for over its monitor, where it puts itself.
     QRect place;
   };
