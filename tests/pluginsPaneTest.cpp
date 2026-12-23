@@ -100,6 +100,21 @@ class PluginsPaneTest : public QObject {
   Q_OBJECT
 
 private slots:
+  void aPluginIsTickedWithTheOnesItNeeds()
+  {
+    QList<Package> plugins = editionPlugins();
+    plugins[2].needs = {QStringLiteral("alpha-maps"), QStringLiteral("alpha-login")};
+    PluginsPane pane;
+    pane.showPlugins(plugins, true, {QStringLiteral("alpha-login")}, QString(), false);
+    rowOf(pane, QStringLiteral("Alpha bars"))->setCheckState(Qt::Checked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha maps"))->checkState(), Qt::Checked);
+    QCOMPARE(pane.chosenOptionalPlugins(), QStringList({QStringLiteral("alpha-maps"), QStringLiteral("alpha-bars")}));
+    rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Unchecked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha bars"))->checkState(), Qt::Unchecked);
+    listOf(pane)->setCurrentItem(rowOf(pane, QStringLiteral("Alpha bars")));
+    QVERIFY(labelWith(pane, QStringLiteral("Optional plugin  %1  Display  %1  2026.11.03\nNeeds Alpha login, Alpha maps, installed with it").arg(QChar(0x00B7))) != nullptr);
+  }
+
   void initTestCase()
   {
     qRegisterMetaType<Package>();

@@ -75,6 +75,8 @@ struct Package {
   std::optional<PackageScreenshot> screenshot;
   // What a plugin is listed under, one of pluginCategories; empty for a client.
   QString category;
+  // The names of the plugin packages of the same edition it does nothing without; they are installed with it.
+  QStringList needs;
 };
 
 // The categories of plugin packages, in the order the Plugins tab lists them.

@@ -38,6 +38,7 @@ signals:
 
 private:
   void rebuild(const QString& keepSelected);
+  void followNeeds(QListWidgetItem* changed);
   void refreshRows();
   void refreshButtons();
   void showHelp(const Package* package);

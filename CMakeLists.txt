@@ -157,7 +157,7 @@ target_link_libraries(libraryPaneTest PRIVATE Qt6::Test Qt6::Network Qt6::Widget
 add_test(NAME libraryPane COMMAND libraryPaneTest)
 set_tests_properties(libraryPane PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-qt_add_executable(pluginsPaneTest tests/pluginsPaneTest.cpp src/pluginsPane.cpp src/palette.cpp)
+qt_add_executable(pluginsPaneTest tests/pluginsPaneTest.cpp src/pluginsPane.cpp src/gameCatalog.cpp src/fatal.cpp src/palette.cpp)
 qt_add_resources(pluginsPaneTest pluginsPaneGlyphs PREFIX "/" FILES ${glyphFiles})
 target_include_directories(pluginsPaneTest PRIVATE src)
 target_link_libraries(pluginsPaneTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)

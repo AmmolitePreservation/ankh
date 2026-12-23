@@ -1,5 +1,7 @@
 #include "pluginsPane.h"
 
+#include "gameCatalog.h"
+
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -104,10 +106,11 @@ PluginsPane::PluginsPane(QWidget* parent)
   layout->addWidget(help, 0);
 
   connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* current) { showHelp(packageOf(current)); });
-  connect(list, &QListWidget::itemChanged, this, [this] {
+  connect(list, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
     if (isRebuilding) {
       return;
     }
+    followNeeds(item);
     refreshRows();
     refreshButtons();
     emit choiceChanged();
@@ -145,8 +148,8 @@ void PluginsPane::showPlugins(const QList<Package>& newPlugins, bool newIsInstal
 {
   QStringList signature;
   for (const Package& package : newPlugins) {
-    signature.append(QStringLiteral("%1/%2/%3/%4/%5").arg(package.name, package.latest ? package.latest->version : QString(),
-      package.description, package.screenshot ? package.screenshot->sha256 : QString(), package.category));
+    signature.append(QStringLiteral("%1/%2/%3/%4/%5/%6").arg(package.name, package.latest ? package.latest->version : QString(),
+      package.description, package.screenshot ? package.screenshot->sha256 : QString(), package.category, package.needs.join(QLatin1Char(','))));
   }
   signature.append(newShowResearch ? QStringLiteral("research") : QStringLiteral("no research"));
   signature.append(newIsInstalled ? QStringLiteral("installed") : QStringLiteral("not installed"));
@@ -215,6 +218,32 @@ void PluginsPane::rebuild(const QString& keepSelected)
   } else {
     list->setCurrentItem(keptPlugin != nullptr ? keptPlugin : firstPlugin);
   }
+}
+
+// A plugin is ticked with the ones it needs, and unticked with the ones that need it.
+void PluginsPane::followNeeds(QListWidgetItem* changed)
+{
+  const Package* package = packageOf(changed);
+  if (package == nullptr) {
+    return;
+  }
+  const bool wasRebuilding = isRebuilding;
+  isRebuilding = true;
+  const bool isTicked = changed->checkState() == Qt::Checked;
+  const QStringList needed = withNeeded({package->name}, plugins);
+  for (int row = 0; row < list->count(); ++row) {
+    QListWidgetItem* item = list->item(row);
+    const Package* other = packageOf(item);
+    if (other == nullptr || isRequired(*other)) {
+      continue;
+    }
+    if (isTicked && needed.contains(other->name)) {
+      item->setCheckState(Qt::Checked);
+    } else if (!isTicked && withNeeded({other->name}, plugins).contains(package->name)) {
+      item->setCheckState(Qt::Unchecked);
+    }
+  }
+  isRebuilding = wasRebuilding;
 }
 
 void PluginsPane::refreshRows()
@@ -326,6 +355,15 @@ void PluginsPane::showHelp(const Package* package)
     isRequired(*package) ? QStringLiteral("Required plugin") : QStringLiteral("Optional plugin"), dot(), package->category);
   if (package->latest) {
     role += QStringLiteral("  %1  %2").arg(dot(), package->latest->version);
+  }
+  QStringList needed;
+  for (const Package& other : plugins) {
+    if (package->needs.contains(other.name)) {
+      needed.append(other.label);
+    }
+  }
+  if (!needed.isEmpty()) {
+    role += QStringLiteral("\nNeeds %1, installed with it").arg(needed.join(QStringLiteral(", ")));
   }
   helpRole->setText(role);
   helpDescription->setText(package->description.isEmpty() ? QStringLiteral("No description yet.") : package->description);

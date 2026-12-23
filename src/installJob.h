@@ -45,7 +45,7 @@ struct ApplySummary {
   QStringList replaced;
 };
 
-// optionalPluginNames are the optional plugins installed with the game; every required plugin always is.
+// optionalPluginNames are the optional plugins installed with the game, with the ones they need; every required plugin always is.
 std::optional<InstallPlan> planInstall(const Game& game, const QList<Package>& packages, const QString& parentFolder,
   QString& problem, const QStringList& optionalPluginNames = {});
 // Brings the installed optional plugins to exactly optionalPluginNames: missing ones are fetched, unwanted ones removed
