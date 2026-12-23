@@ -49,7 +49,7 @@ std::optional<QList<SessionProfile>> readSessionProfiles(const QByteArray& docum
     }
     // Profiles saved before Ankh could do these say nothing about them.
     SessionProfile profile{*name, {}, profileObject.value(QLatin1String("isKeptRunning")).toBool(false),
-      profileObject.value(QLatin1String("isArranged")).toBool(false)};
+      profileObject.value(QLatin1String("isArranged")).toBool(false), profileObject.value(QLatin1String("smallScreen")).toString()};
     for (const QJsonValue& copyValue : profileObject.value(QLatin1String("copies")).toArray()) {
       const QJsonObject copyObject = copyValue.toObject();
       SessionCopy copy;
@@ -84,7 +84,8 @@ QByteArray writeSessionProfiles(const QList<SessionProfile>& profiles)
         {QStringLiteral("account"), copy.account}, {QStringLiteral("character"), copy.character}});
     }
     profileArray.append(QJsonObject{{QStringLiteral("name"), profile.name}, {QStringLiteral("copies"), copyArray},
-      {QStringLiteral("isKeptRunning"), profile.isKeptRunning}, {QStringLiteral("isArranged"), profile.isArranged}});
+      {QStringLiteral("isKeptRunning"), profile.isKeptRunning}, {QStringLiteral("isArranged"), profile.isArranged},
+      {QStringLiteral("smallScreen"), profile.smallScreen}});
   }
   return QJsonDocument(QJsonObject{{QStringLiteral("profiles"), profileArray}}).toJson(QJsonDocument::Indented);
 }

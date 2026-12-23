@@ -194,6 +194,8 @@ private:
   QTimer startQueueTimer;
   // The games that share a screen, the large one first (updatePlaces), and what is looked at to follow the one in front.
   QList<int> arrangedPlaces;
+  // The large one's, when the small ones are on another.
+  QString largeScreen;
   QTimer arrangeTimer;
   std::optional<int> lastStarted;
   qint64 lastStartedAt = 0;

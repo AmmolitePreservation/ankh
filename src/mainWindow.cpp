@@ -297,6 +297,15 @@ MainWindow::MainWindow()
     }
     saveSessionProfiles(edited, profileName);
   });
+  connect(sessionsPage, &SessionsPage::smallScreenChanged, this, [this](const QString& profileName, const QString& screen) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.smallScreen = screen;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
   connect(sessionsPage, &SessionsPage::keptRunningChanged, this, [this](const QString& profileName, bool isKeptRunning) {
     QList<SessionProfile> edited = sessionProfiles;
     for (SessionProfile& profile : edited) {
@@ -1379,14 +1388,37 @@ void MainWindow::arrangeSessionWindows()
     }
   }
   if (arrangedPlaces.isEmpty()) {
+    largeScreen.clear();
     return;
   }
   const auto copyOf = [this](int startID) {
     return std::find_if(runningCopies.begin(), runningCopies.end(), [startID](const RunningCopy& copy) { return copy.startID == startID; });
   };
-  const QRect screen = freeScreenOf(copyOf(arrangedPlaces.first())->processID);
-  const QList<QRect> places = arrangeSessions(screen, int(arrangedPlaces.size()));
-  for (int index = 0; !screen.isEmpty() && index < arrangedPlaces.size(); index++) {
+  const RunningCopy& large = *copyOf(arrangedPlaces.first());
+  const QString largeNow = screenOf(large.processID);
+  if (largeNow.isEmpty()) {
+    return;
+  }
+  const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
+    [&large](const SessionProfile& candidate) { return candidate.name == large.profile; });
+  const QList<ScreenArea> screens = connectedScreens();
+  const auto screenNamed = [&screens](const QString& name) {
+    const auto found = std::find_if(screens.begin(), screens.end(), [&name](const ScreenArea& screen) { return screen.name == name; });
+    return found == screens.end() ? ScreenArea{} : *found;
+  };
+  const QRect smallArea = screenNamed(profile->smallScreen).free;
+  // A game that has just become the large one is still on the small ones' screen.
+  if (smallArea.isEmpty() || largeNow != profile->smallScreen) {
+    largeScreen = largeNow;
+  } else if (largeScreen.isEmpty()) {
+    const auto other = std::find_if(screens.begin(), screens.end(), [&profile](const ScreenArea& screen) { return screen.name != profile->smallScreen; });
+    largeScreen = other == screens.end() ? largeNow : other->name;
+  }
+  const bool isApart = !smallArea.isEmpty() && largeScreen != profile->smallScreen;
+  const ScreenArea screen = screenNamed(largeScreen);
+  const QList<QRect> places = isApart ? arrangeSessionsApart(screen.free, smallArea, screen.whole.size(), int(arrangedPlaces.size()))
+    : arrangeSessions(screen.free, int(arrangedPlaces.size()));
+  for (int index = 0; index < places.size(); index++) {
     placeSessionWindow(*copyOf(arrangedPlaces[index]), places[index], index > 0);
   }
 }

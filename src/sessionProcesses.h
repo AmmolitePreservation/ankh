@@ -22,9 +22,18 @@ QList<qint64> processesOf(const QString& programPath);
 bool requestProcessClose(qint64 processID);
 // The process of the window in front.
 qint64 processInFront();
-// The part of a screen its taskbar leaves free, in Windows' own pixels: of the screen the process's main window is on, empty
-// while it has none.
-QRect freeScreenOf(qint64 processID);
+struct ScreenArea {
+  // DISPLAY1 and so on.
+  QString name;
+  // In Windows' own pixels: all of it, and what its taskbar leaves free.
+  QRect whole;
+  QRect free;
+};
+
+// The primary one first.
+QList<ScreenArea> connectedScreens();
+// The name of the screen the process's main window is on; empty while it has none.
+QString screenOf(qint64 processID);
 // Whether the process's main window reads its messages; true while it has none.
 bool isProcessAnswering(qint64 processID);
 

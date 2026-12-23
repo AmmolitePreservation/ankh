@@ -29,6 +29,32 @@ QList<QRect> arrangeSessions(const QRect& area, int count)
   return places;
 }
 
+QList<QRect> arrangeSessionsApart(const QRect& large, const QRect& other, const QSize& shape, int count)
+{
+  if (count <= 0) {
+    return {};
+  }
+  QList<QRect> places{large};
+  const int small = count - 1;
+  if (small == 0 || shape.isEmpty() || other.isEmpty()) {
+    return places;
+  }
+  QSize best;
+  int bestColumns = 1;
+  for (int columns = 1; columns <= small; columns++) {
+    const int rows = (small + columns - 1) / columns;
+    const QSize size = shape.scaled(other.width() / columns, other.height() / rows, Qt::KeepAspectRatio);
+    if (size.width() > best.width()) {
+      best = size;
+      bestColumns = columns;
+    }
+  }
+  for (int index = 0; index < small; index++) {
+    places.append(QRect(QPoint(other.x() + index % bestColumns * best.width(), other.y() + index / bestColumns * best.height()), best));
+  }
+  return places;
+}
+
 void updatePlaces(QList<int>& places, const QList<int>& running, int inFront)
 {
   places.removeIf([&running](int startID) { return !running.contains(startID); });

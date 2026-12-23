@@ -49,17 +49,46 @@ qint64 processInFront()
   return processID;
 }
 
-QRect freeScreenOf(qint64 processID)
+static QRect rectangleOf(const RECT& area)
+{
+  return QRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+}
+
+static std::optional<MONITORINFOEXW> monitorInformation(HMONITOR monitor)
+{
+  MONITORINFOEXW information{};
+  information.cbSize = sizeof(information);
+  return GetMonitorInfoW(monitor, &information) ? std::optional<MONITORINFOEXW>(information) : std::nullopt;
+}
+
+static QString screenName(const MONITORINFOEXW& information)
+{
+  return QString::fromWCharArray(information.szDevice).section(QLatin1Char('\\'), -1);
+}
+
+static BOOL CALLBACK addScreen(HMONITOR monitor, HDC, LPRECT, LPARAM data)
+{
+  auto& screens = *reinterpret_cast<QList<ScreenArea>*>(data);
+  if (const auto information = monitorInformation(monitor)) {
+    const bool isPrimary = (information->dwFlags & MONITORINFOF_PRIMARY) != 0;
+    screens.insert(isPrimary ? 0 : screens.size(), {screenName(*information), rectangleOf(information->rcMonitor), rectangleOf(information->rcWork)});
+  }
+  return TRUE;
+}
+
+QList<ScreenArea> connectedScreens()
+{
+  QList<ScreenArea> screens;
+  EnumDisplayMonitors(nullptr, nullptr, addScreen, reinterpret_cast<LPARAM>(&screens));
+  return screens;
+}
+
+QString screenOf(qint64 processID)
 {
   WindowSearch search{static_cast<DWORD>(processID), nullptr};
   EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
-  MONITORINFO screen{};
-  screen.cbSize = sizeof(screen);
-  if (search.window == nullptr || !GetMonitorInfoW(MonitorFromWindow(search.window, MONITOR_DEFAULTTONEAREST), &screen)) {
-    return QRect();
-  }
-  const RECT& free = screen.rcWork;
-  return QRect(free.left, free.top, free.right - free.left, free.bottom - free.top);
+  const auto information = search.window == nullptr ? std::nullopt : monitorInformation(MonitorFromWindow(search.window, MONITOR_DEFAULTTONEAREST));
+  return information ? screenName(*information) : QString();
 }
 
 bool isProcessAnswering(qint64 processID)

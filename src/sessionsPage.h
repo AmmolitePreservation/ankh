@@ -57,6 +57,7 @@ signals:
   void secondsApartChanged(int seconds);
   void keptRunningChanged(const QString& profileName, bool isKeptRunning);
   void arrangedChanged(const QString& profileName, bool isArranged);
+  void smallScreenChanged(const QString& profileName, const QString& screen);
   void importRequested();
 
 private:
@@ -67,6 +68,7 @@ private:
   void addCopy();
   void removeCopy();
   void updateButtons();
+  void showSmallScreens();
   int selectedIndex() const;
   QString copyGameLabel(const SessionCopy& copy) const;
 
@@ -86,6 +88,8 @@ private:
   QPushButton* frontButton;
   QSpinBox* secondsApartBox;
   QCheckBox* arrangedBox;
+  QWidget* smallScreenRow;
+  QComboBox* smallScreenBox;
   QCheckBox* keptRunningBox;
   QPushButton* startButton;
   QPushButton* stopButton;
