@@ -58,25 +58,30 @@ bool isPastSignIn(const SessionReport& report)
   return report.screen == QLatin1String("characters") || report.screen == QLatin1String("entering") || report.screen == QLatin1String("world");
 }
 
-void askSession(qint64 processID, QObject* context, const std::function<void(const std::optional<SessionReport>&)>& done)
+void sendToGame(qint64 processID, const QByteArray& command, QObject* context, const std::function<void(const QByteArray&)>& done)
 {
   auto* socket = new QLocalSocket(context);
   auto isAnswered = std::make_shared<bool>(false);
-  const auto finish = [socket, isAnswered, done](const std::optional<SessionReport>& report) {
+  const auto finish = [socket, isAnswered, done](const QByteArray& answer) {
     if (*isAnswered) {
       return;
     }
     *isAnswered = true;
     socket->deleteLater();
-    done(report);
+    done(answer);
   };
-  QObject::connect(socket, &QLocalSocket::connected, socket, [socket] { socket->write("session\n"); });
+  QObject::connect(socket, &QLocalSocket::connected, socket, [socket, command] { socket->write(command + '\n'); });
   QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, finish] {
     if (socket->canReadLine()) {
-      finish(parseSessionReport(socket->readLine()));
+      finish(socket->readLine());
     }
   });
-  QObject::connect(socket, &QLocalSocket::errorOccurred, socket, [finish] { finish(std::nullopt); });
-  QTimer::singleShot(answerMilliseconds, socket, [finish] { finish(std::nullopt); });
+  QObject::connect(socket, &QLocalSocket::errorOccurred, socket, [finish] { finish(QByteArray()); });
+  QTimer::singleShot(answerMilliseconds, socket, [finish] { finish(QByteArray()); });
   socket->connectToServer(QStringLiteral("ankh-plugins-%1").arg(processID));
+}
+
+void askSession(qint64 processID, QObject* context, const std::function<void(const std::optional<SessionReport>&)>& done)
+{
+  sendToGame(processID, "session", context, [done](const QByteArray& answer) { done(parseSessionReport(answer)); });
 }

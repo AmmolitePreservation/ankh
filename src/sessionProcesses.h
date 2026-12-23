@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 
@@ -19,6 +20,11 @@ bool endProcess(qint64 processID);
 QList<qint64> processesOf(const QString& programPath);
 // Asks each of the process's top-level windows to close, as its close button does; false when it has none.
 bool requestProcessClose(qint64 processID);
+// The process of the window in front.
+qint64 processInFront();
+// The part of a screen its taskbar leaves free, in Windows' own pixels: of the screen the process's main window is on, empty
+// while it has none.
+QRect freeScreenOf(qint64 processID);
 // Whether the process's main window reads its messages; true while it has none.
 bool isProcessAnswering(qint64 processID);
 

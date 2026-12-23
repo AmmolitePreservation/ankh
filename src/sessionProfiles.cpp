@@ -47,8 +47,9 @@ std::optional<QList<SessionProfile>> readSessionProfiles(const QByteArray& docum
       problem = name ? QStringLiteral("profile %1 has no copies list").arg(*name) : QStringLiteral("a profile's %1").arg(problem);
       return std::nullopt;
     }
-    // Profiles saved before Ankh could keep copies running say nothing about it.
-    SessionProfile profile{*name, {}, profileObject.value(QLatin1String("isKeptRunning")).toBool(false)};
+    // Profiles saved before Ankh could do these say nothing about them.
+    SessionProfile profile{*name, {}, profileObject.value(QLatin1String("isKeptRunning")).toBool(false),
+      profileObject.value(QLatin1String("isArranged")).toBool(false)};
     for (const QJsonValue& copyValue : profileObject.value(QLatin1String("copies")).toArray()) {
       const QJsonObject copyObject = copyValue.toObject();
       SessionCopy copy;
@@ -83,7 +84,7 @@ QByteArray writeSessionProfiles(const QList<SessionProfile>& profiles)
         {QStringLiteral("account"), copy.account}, {QStringLiteral("character"), copy.character}});
     }
     profileArray.append(QJsonObject{{QStringLiteral("name"), profile.name}, {QStringLiteral("copies"), copyArray},
-      {QStringLiteral("isKeptRunning"), profile.isKeptRunning}});
+      {QStringLiteral("isKeptRunning"), profile.isKeptRunning}, {QStringLiteral("isArranged"), profile.isArranged}});
   }
   return QJsonDocument(QJsonObject{{QStringLiteral("profiles"), profileArray}}).toJson(QJsonDocument::Indented);
 }

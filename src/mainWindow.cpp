@@ -18,6 +18,7 @@
 #include "settingsPage.h"
 #include "settingsPane.h"
 #include "sessionHealing.h"
+#include "sessionLayout.h"
 #include "sessionProcesses.h"
 #include "sessionsPage.h"
 #include "signInDialog.h"
@@ -287,6 +288,15 @@ MainWindow::MainWindow()
   connect(sessionsPage, &SessionsPage::secondsApartChanged, this, [this](int seconds) {
     settings.setValue(QStringLiteral("sessions/secondsApart"), seconds);
   });
+  connect(sessionsPage, &SessionsPage::arrangedChanged, this, [this](const QString& profileName, bool isArranged) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.isArranged = isArranged;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
   connect(sessionsPage, &SessionsPage::keptRunningChanged, this, [this](const QString& profileName, bool isKeptRunning) {
     QList<SessionProfile> edited = sessionProfiles;
     for (SessionProfile& profile : edited) {
@@ -316,6 +326,9 @@ MainWindow::MainWindow()
   });
   sessionClock.start();
   startQueueTimer.setInterval(500);
+  arrangeTimer.setInterval(200);
+  connect(&arrangeTimer, &QTimer::timeout, this, &MainWindow::arrangeSessionWindows);
+  arrangeTimer.start();
   connect(&startQueueTimer, &QTimer::timeout, this, &MainWindow::advanceStartQueue);
   sessionTimer.start();
   connect(settingsButton, &QPushButton::clicked, this, [this] { showSettings(0); });
@@ -1304,6 +1317,89 @@ void MainWindow::askSessions()
   }
 }
 
+// A game whose display plugin has no such command, or whose picture cannot shrink, stays where it is and is not asked again.
+void MainWindow::placeSessionWindow(RunningCopy& running, const QRect& place, bool isSmall)
+{
+  if (running.place == place) {
+    return;
+  }
+  running.place = place;
+  const QByteArray command = place.isEmpty() ? QByteArray("place monitor") : QStringLiteral("place %1 %2 %3 %4%5").arg(place.x()).arg(place.y())
+    .arg(place.width()).arg(place.height()).arg(isSmall ? QStringLiteral(" small") : QString()).toLatin1();
+  const QString label = describeCopy(running.copy);
+  sendToGame(running.processID, command, this, [this, label](const QByteArray& answer) {
+    if (!answer.startsWith("ok")) {
+      sessionsPage->setNote(QStringLiteral("%1 keeps the whole screen: %2").arg(label, answer.isEmpty() ? QStringLiteral("it did not answer.")
+        : QString::fromLatin1(answer.mid(answer.indexOf(' ') + 1).trimmed())));
+    }
+  });
+}
+
+// The running games of the arranged profiles share the screen the first of them is on; the one the player brings to the front
+// becomes the large one. A game takes its place once it is past its start, when its window is there.
+void MainWindow::arrangeSessionWindows()
+{
+  QList<int> running;
+  int inFront = 0;
+  const qint64 frontProcess = processInFront();
+  for (RunningCopy& copy : runningCopies) {
+    if (copy.process == nullptr || !copy.process->isRunning() || !copy.report) {
+      continue;
+    }
+    const bool isArranged = std::any_of(sessionProfiles.begin(), sessionProfiles.end(),
+      [&copy](const SessionProfile& profile) { return profile.name == copy.profile && profile.isArranged; });
+    if (!isArranged) {
+      placeSessionWindow(copy, QRect(), false);
+      continue;
+    }
+    if (copy.report->screen == QLatin1String("starting")) {
+      continue;
+    }
+    running.append(copy.startID);
+    inFront = copy.processID == frontProcess ? copy.startID : inFront;
+  }
+  const bool wasArranged = !arrangedPlaces.isEmpty();
+  updatePlaces(arrangedPlaces, running, inFront);
+  if (arrangedPlaces.isEmpty() == wasArranged) {
+    const HWND window = reinterpret_cast<HWND>(winId());
+    if (wasArranged) {
+      UnregisterHotKey(window, nextGameHotkey);
+      UnregisterHotKey(window, previousGameHotkey);
+    } else if (!RegisterHotKey(window, nextGameHotkey, MOD_CONTROL | MOD_ALT, VK_NEXT)
+               || !RegisterHotKey(window, previousGameHotkey, MOD_CONTROL | MOD_ALT, VK_PRIOR)) {
+      sessionsPage->setNote(QStringLiteral("Another program has Ctrl+Alt+Page Down or Page Up, so only a click changes the large game."));
+    }
+  }
+  if (arrangedPlaces.isEmpty()) {
+    return;
+  }
+  const auto copyOf = [this](int startID) {
+    return std::find_if(runningCopies.begin(), runningCopies.end(), [startID](const RunningCopy& copy) { return copy.startID == startID; });
+  };
+  const QRect screen = freeScreenOf(copyOf(arrangedPlaces.first())->processID);
+  const QList<QRect> places = arrangeSessions(screen, int(arrangedPlaces.size()));
+  for (int index = 0; !screen.isEmpty() && index < arrangedPlaces.size(); index++) {
+    placeSessionWindow(*copyOf(arrangedPlaces[index]), places[index], index > 0);
+  }
+}
+
+// The next or previous of the games sharing the screen, in the order the profile lists them, comes to the front, and with
+// that to the large place.
+void MainWindow::bringNextToFront(int step)
+{
+  QList<int> order = arrangedPlaces;
+  std::sort(order.begin(), order.end());
+  if (order.size() < 2) {
+    return;
+  }
+  const qsizetype next = (order.indexOf(arrangedPlaces.first()) + step + order.size()) % order.size();
+  for (const RunningCopy& running : runningCopies) {
+    if (running.startID == order[next]) {
+      bringProcessToFront(running.processID);
+    }
+  }
+}
+
 // Starts the next copy once the one before it is signed in, so a server has one sign-in at a time to deal with: a game that
 // does not say where it stands is given the time between copies alone, and one that hangs at its sign-in a minute.
 void MainWindow::advanceStartQueue()
@@ -1431,6 +1527,7 @@ void MainWindow::startSessionCopy(int startID)
         entry.process = isStarted ? WatchedProcess::watch(processID) : nullptr;
         entry.silentSince.reset();
         entry.report.reset();
+        entry.place = QRect();
         entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
       }
     }
@@ -1879,6 +1976,13 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
   }
   MSG* msg = static_cast<MSG*>(message);
   switch (msg->message) {
+  case WM_HOTKEY:
+    if (msg->wParam == nextGameHotkey || msg->wParam == previousGameHotkey) {
+      bringNextToFront(msg->wParam == nextGameHotkey ? 1 : -1);
+      *result = 0;
+      return true;
+    }
+    break;
   case WM_NCCALCSIZE:
     if (msg->wParam) {
       if (IsZoomed(msg->hwnd)) {

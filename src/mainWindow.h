@@ -109,10 +109,14 @@ private:
   void importThwargLauncher();
   void refreshSessionStates();
   void startSessionProfile(const QString& profileName);
+  struct RunningCopy;
   void startSessionCopy(int startID);
   void healSessions();
   void askSessions();
   void advanceStartQueue();
+  void arrangeSessionWindows();
+  void placeSessionWindow(RunningCopy& running, const QRect& place, bool isSmall);
+  void bringNextToFront(int step);
   void stopSessionProfile(const QString& profileName);
   QString describeCopy(const SessionCopy& copy) const;
   void bringSessionCopyToFront(const QString& profileName, int copyIndex);
@@ -171,6 +175,8 @@ private:
     QList<qint64> restartedAt;
     // What the game last said; std::nullopt before it has, and of one that does not.
     std::optional<SessionReport> report;
+    // Where Ankh has put its window; empty for over its monitor, where it puts itself.
+    QRect place;
   };
   SessionsPage* sessionsPage = nullptr;
   QPushButton* sessionsNavigation = nullptr;
@@ -181,6 +187,9 @@ private:
   // The copies waiting to start, in order, and the one before them with the time it was started.
   QList<int> startQueue;
   QTimer startQueueTimer;
+  // The games that share a screen, the large one first (updatePlaces), and what is looked at to follow the one in front.
+  QList<int> arrangedPlaces;
+  QTimer arrangeTimer;
   std::optional<int> lastStarted;
   qint64 lastStartedAt = 0;
   QTimer sessionTimer;
@@ -188,6 +197,8 @@ private:
   static constexpr int restartDelaySeconds = 10;
   static constexpr int signInWaitSeconds = 60;
   static constexpr int firstReportSeconds = 10;
+  static constexpr int nextGameHotkey = 1;
+  static constexpr int previousGameHotkey = 2;
   inline static const QString closingState = QStringLiteral("Closing");
   inline static const QString forcedState = QStringLiteral("Ended by Ankh");
   Game shownGame{};

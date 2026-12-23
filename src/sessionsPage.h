@@ -56,6 +56,7 @@ signals:
   void limitOverrideChanged(const QString& server, bool isOverridden);
   void secondsApartChanged(int seconds);
   void keptRunningChanged(const QString& profileName, bool isKeptRunning);
+  void arrangedChanged(const QString& profileName, bool isArranged);
   void importRequested();
 
 private:
@@ -84,6 +85,7 @@ private:
   QPushButton* removeButton;
   QPushButton* frontButton;
   QSpinBox* secondsApartBox;
+  QCheckBox* arrangedBox;
   QCheckBox* keptRunningBox;
   QPushButton* startButton;
   QPushButton* stopButton;

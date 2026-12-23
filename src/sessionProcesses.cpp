@@ -42,6 +42,26 @@ bool isProcessRunning(qint64 processID)
   return isRunning;
 }
 
+qint64 processInFront()
+{
+  DWORD processID = 0;
+  GetWindowThreadProcessId(GetForegroundWindow(), &processID);
+  return processID;
+}
+
+QRect freeScreenOf(qint64 processID)
+{
+  WindowSearch search{static_cast<DWORD>(processID), nullptr};
+  EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
+  MONITORINFO screen{};
+  screen.cbSize = sizeof(screen);
+  if (search.window == nullptr || !GetMonitorInfoW(MonitorFromWindow(search.window, MONITOR_DEFAULTTONEAREST), &screen)) {
+    return QRect();
+  }
+  const RECT& free = screen.rcWork;
+  return QRect(free.left, free.top, free.right - free.left, free.bottom - free.top);
+}
+
 bool isProcessAnswering(qint64 processID)
 {
   WindowSearch search{static_cast<DWORD>(processID), nullptr};

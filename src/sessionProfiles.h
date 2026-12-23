@@ -23,6 +23,8 @@ struct SessionProfile {
   QList<SessionCopy> copies;
   // A copy that crashes or stops answering is started again.
   bool isKeptRunning = false;
+  // Its games share a screen, the one in front large and the others small beside it.
+  bool isArranged = false;
 };
 
 // The profiles as Ankh keeps them, a JSON document; an empty document holds none.
