@@ -8,6 +8,7 @@
 #include "palette.h"
 #include "sessionProcesses.h"
 #include "sessionProfiles.h"
+#include "sessionReport.h"
 #include "updateOffer.h"
 
 #include <QElapsedTimer>
@@ -110,6 +111,8 @@ private:
   void startSessionProfile(const QString& profileName);
   void startSessionCopy(int startID);
   void healSessions();
+  void askSessions();
+  void advanceStartQueue();
   void stopSessionProfile(const QString& profileName);
   QString describeCopy(const SessionCopy& copy) const;
   void bringSessionCopyToFront(const QString& profileName, int copyIndex);
@@ -166,6 +169,8 @@ private:
     // When its window stopped answering, and when Ankh started it again, by sessionClock's milliseconds.
     std::optional<qint64> silentSince;
     QList<qint64> restartedAt;
+    // What the game last said; std::nullopt before it has, and of one that does not.
+    std::optional<SessionReport> report;
   };
   SessionsPage* sessionsPage = nullptr;
   QPushButton* sessionsNavigation = nullptr;
@@ -173,9 +178,16 @@ private:
   QList<RunningCopy> runningCopies;
   int nextStartID = 1;
   QElapsedTimer sessionClock;
+  // The copies waiting to start, in order, and the one before them with the time it was started.
+  QList<int> startQueue;
+  QTimer startQueueTimer;
+  std::optional<int> lastStarted;
+  qint64 lastStartedAt = 0;
   QTimer sessionTimer;
   static constexpr int stopWaitSeconds = 30;
   static constexpr int restartDelaySeconds = 10;
+  static constexpr int signInWaitSeconds = 60;
+  static constexpr int firstReportSeconds = 10;
   inline static const QString closingState = QStringLiteral("Closing");
   inline static const QString forcedState = QStringLiteral("Ended by Ankh");
   Game shownGame{};

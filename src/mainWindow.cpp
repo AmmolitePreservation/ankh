@@ -311,9 +311,12 @@ MainWindow::MainWindow()
   sessionTimer.setInterval(2000);
   connect(&sessionTimer, &QTimer::timeout, this, [this] {
     healSessions();
+    askSessions();
     refreshSessionStates();
   });
   sessionClock.start();
+  startQueueTimer.setInterval(500);
+  connect(&startQueueTimer, &QTimer::timeout, this, &MainWindow::advanceStartQueue);
   sessionTimer.start();
   connect(settingsButton, &QPushButton::clicked, this, [this] { showSettings(0); });
   connect(settingsPane, &SettingsPane::sectionSelected, settingsPage, &SettingsPage::showSection);
@@ -1153,6 +1156,10 @@ void MainWindow::refreshSessionStates()
         status = running.state;
       } else if (isProcessRunning(running.processID)) {
         status = (running.state == closingState ? QStringLiteral("Closing (process %1)") : QStringLiteral("Running (process %1)")).arg(running.processID);
+        const QString told = running.report && running.state != closingState ? describeSession(*running.report) : QString();
+        if (!told.isEmpty()) {
+          status = QStringLiteral("%1 (process %2)").arg(told).arg(running.processID);
+        }
         if (running.silentSince) {
           status = QStringLiteral("Not answering for %1 s (process %2)").arg((sessionClock.elapsed() - *running.silentSince) / 1000).arg(running.processID);
         }
@@ -1267,15 +1274,70 @@ void MainWindow::startSessionProfile(const QString& profileName)
       QStringLiteral("Held back: %1 allows %2 at once").arg(copy.server).arg(limits.value(copy.server))});
   }
   const int secondsApart = sessionsPage->secondsApart();
-  for (int order = 0; order < plan.starting.size(); order++) {
+  for (int index : plan.starting) {
     const int startID = nextStartID++;
-    runningCopies.append(RunningCopy{startID, profile->name, profile->copies[plan.starting[order]], 0,
-      order == 0 ? QStringLiteral("Starting") : QStringLiteral("Waiting to start")});
-    QTimer::singleShot(order * secondsApart * 1000, this, [this, startID] { startSessionCopy(startID); });
+    runningCopies.append(RunningCopy{startID, profile->name, profile->copies[index], 0, QStringLiteral("Waiting to start")});
+    startQueue.append(startID);
   }
+  advanceStartQueue();
   sessionsPage->setNote(plan.starting.isEmpty() ? QStringLiteral("Every copy of %1 is already running or held back.").arg(profile->name)
-    : QStringLiteral("Starting %1 of %2's copies, %3 seconds apart.").arg(plan.starting.size()).arg(profile->name).arg(secondsApart));
+    : QStringLiteral("Starting %1 of %2's copies, at least %3 seconds apart, each once the one before is signed in.").arg(plan.starting.size())
+      .arg(profile->name).arg(secondsApart));
   refreshSessionStates();
+}
+
+void MainWindow::askSessions()
+{
+  for (const RunningCopy& running : runningCopies) {
+    if (running.process == nullptr || !running.process->isRunning()) {
+      continue;
+    }
+    const qint64 processID = running.processID;
+    askSession(processID, this, [this, processID](const std::optional<SessionReport>& report) {
+      for (RunningCopy& entry : runningCopies) {
+        // A game busy loading does not answer; what it said last stands.
+        if (entry.processID == processID && report) {
+          entry.report = report;
+        }
+      }
+    });
+  }
+}
+
+// Starts the next copy once the one before it is signed in, so a server has one sign-in at a time to deal with: a game that
+// does not say where it stands is given the time between copies alone, and one that hangs at its sign-in a minute.
+void MainWindow::advanceStartQueue()
+{
+  const qint64 now = sessionClock.elapsed();
+  if (lastStarted && now - lastStartedAt < sessionsPage->secondsApart() * 1000) {
+    startQueueTimer.start();
+    return;
+  }
+  const auto before = std::find_if(runningCopies.begin(), runningCopies.end(),
+    [this](const RunningCopy& running) { return lastStarted && running.startID == *lastStarted; });
+  const bool isBeforeRunning = before != runningCopies.end() && before->process != nullptr && before->process->isRunning();
+  const bool isBeforeSigningIn = isBeforeRunning && before->report && before->report->screen != QLatin1String("unknown") && !isPastSignIn(*before->report);
+  // A game takes a few seconds until it can say anything.
+  const bool isBeforeUnheard = isBeforeRunning && !before->report && now - lastStartedAt < firstReportSeconds * 1000;
+  if (isBeforeUnheard || (isBeforeSigningIn && now - lastStartedAt < signInWaitSeconds * 1000)) {
+    startQueueTimer.start();
+    return;
+  }
+  // One that Stop all has taken off the list since is passed over.
+  while (!startQueue.isEmpty()) {
+    const int startID = startQueue.takeFirst();
+    if (std::any_of(runningCopies.begin(), runningCopies.end(), [startID](const RunningCopy& running) { return running.startID == startID; })) {
+      lastStarted = startID;
+      lastStartedAt = now;
+      startSessionCopy(startID);
+      break;
+    }
+  }
+  if (startQueue.isEmpty()) {
+    startQueueTimer.stop();
+  } else {
+    startQueueTimer.start();
+  }
 }
 
 // The copies of the profiles that are kept running: a frozen one is ended, and one that crashed or was ended starts again.
@@ -1368,6 +1430,7 @@ void MainWindow::startSessionCopy(int startID)
         entry.processID = isStarted ? processID : 0;
         entry.process = isStarted ? WatchedProcess::watch(processID) : nullptr;
         entry.silentSince.reset();
+        entry.report.reset();
         entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
       }
     }

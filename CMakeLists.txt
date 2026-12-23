@@ -65,6 +65,7 @@ qt_add_executable(ankh WIN32
   src/communityServers.cpp
   src/gameLoginDialog.cpp
   src/sessionHealing.cpp
+  src/sessionReport.cpp
   src/sessionProcesses.cpp
   src/sessionProfiles.cpp
   src/thwargLauncherImport.cpp
