@@ -154,7 +154,7 @@ private slots:
     QVERIFY(rowOf(pane, QStringLiteral("Alpha capture"))->checkState() == Qt::Checked);
     rowOf(pane, QStringLiteral("Alpha capture"))->setCheckState(Qt::Unchecked);
     QVERIFY(rowOf(pane, QStringLiteral("Alpha capture"))->text().contains(QStringLiteral("will be removed")));
-    QVERIFY(pane.chosenOptionalPlugins().isEmpty());
+    QCOMPARE(pane.chosenOptionalPlugins(), QStringList({QStringLiteral("alpha-bars")}));
   }
 
   void beforeAnInstallRequiredPluginsAreTickedAndLockedAndOptionalOnesAreYoursToTick()
@@ -223,6 +223,26 @@ private slots:
     pane.showPlugins(editionPlugins(), true, {QStringLiteral("alpha-login"), QStringLiteral("alpha-bars")}, QString(), false);
     QVERIFY(rowOf(pane, QStringLiteral("Alpha bars"))->checkState() == Qt::Checked);
     QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->checkState() == Qt::Unchecked);
+  }
+
+  void whatYouTickedStaysOverANewVersionAndAnInstallThatRuns()
+  {
+    PluginsPane pane;
+    const QStringList installed = {QStringLiteral("alpha-login"), QStringLiteral("alpha-bars")};
+    QList<Package> plugins = editionPlugins();
+    pane.showPlugins(plugins, true, installed, QString(), false);
+    rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Checked);
+    rowOf(pane, QStringLiteral("Alpha bars"))->setCheckState(Qt::Unchecked);
+    pane.showPlugins(plugins, true, installed, QStringLiteral("Plugins cannot change while an install runs."), false);
+    for (Package& package : plugins) {
+      if (package.latest) {
+        package.latest->version += QStringLiteral(".1");
+      }
+    }
+    pane.showPlugins(plugins, true, installed, QString(), false);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha maps"))->checkState(), Qt::Checked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha bars"))->checkState(), Qt::Unchecked);
+    QVERIFY(buttonLabelled(pane, QStringLiteral("Apply changes"))->isEnabled());
   }
 
   void whileAnInstallRunsNothingCanBeTickedOrApplied()

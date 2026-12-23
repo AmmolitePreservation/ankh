@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QPixmap>
+#include <QSet>
 #include <QStringList>
 #include <QWidget>
 
@@ -38,6 +39,7 @@ signals:
 
 private:
   void rebuild(const QString& keepSelected);
+  void restoreChoices(const QSet<QString>& ticked, const QSet<QString>& unticked);
   void followNeeds(QListWidgetItem* changed);
   void refreshRows();
   void refreshButtons();

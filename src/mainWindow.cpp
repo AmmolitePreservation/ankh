@@ -1800,6 +1800,7 @@ void MainWindow::startUpdate(const Game& game)
 void MainWindow::runPlan(const Game& game, const InstallPlan& startingPlan)
 {
   if (installJob != nullptr) {
+    gamePage->setInstalled(QStringLiteral("%1 is being installed. Try again when it is done.").arg(installingLabel), QString());
     return;
   }
   std::optional<InstallPlan> plan = startingPlan;

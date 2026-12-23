@@ -157,6 +157,11 @@ void PluginsPane::showPlugins(const QList<Package>& newPlugins, bool newIsInstal
   signature.append(newBusyReason);
   const QString joined = signature.join(QLatin1Char('|'));
   const QString keepSelected = selectedName();
+  const QStringList staged = stagedOptionalPlugins();
+  const QStringList installed = installedOptionalPlugins();
+  const QSet<QString> ticked = QSet<QString>(staged.cbegin(), staged.cend()) - QSet<QString>(installed.cbegin(), installed.cend());
+  const QSet<QString> unticked = QSet<QString>(installed.cbegin(), installed.cend()) - QSet<QString>(staged.cbegin(), staged.cend());
+  const bool isSameInstall = isInstalled == newIsInstalled && installedNames == newInstalledNames;
   plugins = newPlugins;
   isInstalled = newIsInstalled;
   installedNames = newInstalledNames;
@@ -167,6 +172,31 @@ void PluginsPane::showPlugins(const QList<Package>& newPlugins, bool newIsInstal
   }
   shownSignature = joined;
   rebuild(keepSelected);
+  if (isSameInstall) {
+    restoreChoices(ticked, unticked);
+  }
+}
+
+// What the player has ticked and not applied yet stays over a new version on the site, a game that starts or ends, and an
+// install that failed.
+void PluginsPane::restoreChoices(const QSet<QString>& ticked, const QSet<QString>& unticked)
+{
+  isRebuilding = true;
+  for (int row = 0; row < list->count(); ++row) {
+    QListWidgetItem* item = list->item(row);
+    const Package* package = packageOf(item);
+    if (package == nullptr || isRequired(*package) || !package->latest) {
+      continue;
+    }
+    if (ticked.contains(package->name)) {
+      item->setCheckState(Qt::Checked);
+    } else if (unticked.contains(package->name)) {
+      item->setCheckState(Qt::Unchecked);
+    }
+  }
+  refreshRows();
+  isRebuilding = false;
+  refreshButtons();
 }
 
 void PluginsPane::rebuild(const QString& keepSelected)
