@@ -17,6 +17,13 @@ SessionGameChoice asheronsCall()
       SessionServerChoice{QStringLiteral("Coldeve"), false, {QStringLiteral("tank")}, 2}}};
 }
 
+QList<QCheckBox*> limitBoxes(const SessionsPage& page)
+{
+  QList<QCheckBox*> boxes = page.findChildren<QCheckBox*>();
+  boxes.removeIf([](const QCheckBox* box) { return !box->text().startsWith(QStringLiteral("Let me start more copies")); });
+  return boxes;
+}
+
 QLabel* labelStartingWith(const QWidget& page, const QString& start)
 {
   for (QLabel* label : page.findChildren<QLabel*>()) {
@@ -95,7 +102,7 @@ private slots:
     SessionsPage page;
     page.show();
     page.setLimits({{QStringLiteral("Coldeve"), 2}}, {});
-    auto* override = page.findChild<QCheckBox*>();
+    auto* override = limitBoxes(page).value(0);
     QVERIFY(override != nullptr);
     QCOMPARE(override->text(), QStringLiteral("Let me start more copies than Coldeve allows"));
     QLabel* nudge = labelStartingWith(page, QStringLiteral("This server's owners"));
@@ -117,13 +124,13 @@ private slots:
   {
     SessionsPage page;
     page.setLimits({{QStringLiteral("Coldeve"), 2}}, {});
-    QPointer<QCheckBox> shown = page.findChild<QCheckBox*>();
+    QPointer<QCheckBox> shown = limitBoxes(page).value(0);
     QVERIFY(!shown.isNull());
     page.setLimits({{QStringLiteral("Coldeve"), 2}}, {});
     QVERIFY(!shown.isNull());
     page.setLimits({{QStringLiteral("Coldeve"), 3}}, {});
     QVERIFY(shown.isNull());
-    QCOMPARE(page.findChildren<QCheckBox*>().size(), 1);
+    QCOMPARE(limitBoxes(page).size(), 1);
   }
 
   void aLimitOfOneSaysOneCopy()
