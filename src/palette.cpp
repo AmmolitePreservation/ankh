@@ -55,8 +55,13 @@ QPushButton[settingsNavigation="true"]:checked { background: @border@; }
 QListView { background: transparent; border: none; outline: none; }
 QListWidget#pluginList::item { padding: 8px 10px; border-radius: 4px; }
 QListWidget#pluginList::item:selected { background: @border@; }
-QListWidget#pluginList::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
+QListWidget#pluginList::indicator { width: 20px; height: 20px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
 QListWidget#pluginList::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }
+QListWidget#pluginList::indicator:indeterminate { background: @accent@; border-color: @accent@; image: url(:/glyphs/dash.svg); }
+QListWidget#pluginList::indicator:disabled { background: @secondary@; border-color: @secondary@; }
+QCheckBox#allPlugins { font-weight: 700; margin-left: 13px; spacing: 15px; }
+QCheckBox#allPlugins::indicator { width: 20px; height: 20px; }
+QCheckBox#allPlugins::indicator:indeterminate { background: @accent@; border-color: @accent@; image: url(:/glyphs/dash.svg); }
 QCheckBox { spacing: 10px; }
 QCheckBox::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
 QCheckBox::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }

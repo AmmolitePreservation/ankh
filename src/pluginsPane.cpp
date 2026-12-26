@@ -1,12 +1,13 @@
 #include "pluginsPane.h"
 
 #include "gameCatalog.h"
+#include "pluginRowDelegate.h"
 
+#include <QCheckBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QLocale>
 #include <QPushButton>
 #include <QSet>
 #include <QStyle>
@@ -26,11 +27,6 @@ QLabel* makeLabel(const QString& text, const char* property, QWidget* parent)
   }
   label->setWordWrap(true);
   return label;
-}
-
-QString sizeText(qint64 bytes)
-{
-  return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
 }
 
 bool isRequired(const Package& package)
@@ -54,7 +50,8 @@ void setSecondary(QLabel* label, bool isSecondary)
 
 PluginsPane::PluginsPane(QWidget* parent)
   : QWidget(parent),
-    intro(makeLabel(QString(), "secondary", this)),
+    notice(makeLabel(QString(), "secondary", this)),
+    allBox(new QCheckBox(QStringLiteral("All plugins"), this)),
     list(new QListWidget(this)),
     applyButton(new QPushButton(QStringLiteral("Apply changes"), this)),
     resetButton(new QPushButton(QStringLiteral("Reset"), this)),
@@ -67,6 +64,11 @@ PluginsPane::PluginsPane(QWidget* parent)
   list->setSelectionMode(QAbstractItemView::SingleSelection);
   list->setFocusPolicy(Qt::StrongFocus);
   list->setAccessibleName(QStringLiteral("Plugins"));
+  list->setItemDelegate(new PluginRowDelegate(list));
+  list->setResizeMode(QListView::Adjust);
+  list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  allBox->setObjectName(QStringLiteral("allPlugins"));
   applyButton->setObjectName(QStringLiteral("primary"));
   applyButton->setAccessibleName(QStringLiteral("Apply plugin changes"));
   resetButton->setAccessibleName(QStringLiteral("Reset plugin choices"));
@@ -82,12 +84,13 @@ PluginsPane::PluginsPane(QWidget* parent)
   buttons->addWidget(applyButton);
 
   auto* left = new QVBoxLayout;
-  left->setSpacing(12);
-  left->addWidget(intro);
+  left->setSpacing(8);
+  left->addWidget(notice);
+  left->addWidget(allBox);
   left->addWidget(list, 1);
   left->addLayout(buttons);
 
-  auto* help = new QFrame(this);
+  help = new QFrame(this);
   help->setObjectName(QStringLiteral("helpBox"));
   help->setFixedWidth(helpWidth);
   auto* helpLayout = new QVBoxLayout(help);
@@ -105,9 +108,17 @@ PluginsPane::PluginsPane(QWidget* parent)
   layout->addLayout(left, 1);
   layout->addWidget(help, 0);
 
-  connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* current) { showHelp(packageOf(current)); });
+  connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* current) {
+    showHelp(packageOf(current));
+    // The selected row is as high as its whole text.
+    list->doItemsLayout();
+  });
   connect(list, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
     if (isRebuilding) {
+      return;
+    }
+    if (item->data(Qt::UserRole).toInt() == categoryRow) {
+      tickAll(item->text(), item->checkState() == Qt::Checked);
       return;
     }
     followNeeds(item);
@@ -115,6 +126,7 @@ PluginsPane::PluginsPane(QWidget* parent)
     refreshButtons();
     emit choiceChanged();
   });
+  connect(allBox, &QCheckBox::clicked, this, [this](bool isTicked) { tickAll(QString(), isTicked); });
   connect(resetButton, &QPushButton::clicked, this, [this] {
     rebuild(selectedName());
     emit choiceChanged();
@@ -199,6 +211,18 @@ void PluginsPane::restoreChoices(const QSet<QString>& ticked, const QSet<QString
   refreshButtons();
 }
 
+QString PluginsPane::whatItDoes(const Package& package) const
+{
+  QStringList needed;
+  for (const Package& other : plugins) {
+    if (package.needs.contains(other.name) && !isRequired(other)) {
+      needed.append(other.label);
+    }
+  }
+  const QString description = package.description.isEmpty() ? QStringLiteral("No description yet.") : package.description;
+  return needed.isEmpty() ? description : QStringLiteral("%1 Installed together with %2.").arg(description, needed.join(QStringLiteral(", ")));
+}
+
 void PluginsPane::rebuild(const QString& keepSelected)
 {
   isRebuilding = true;
@@ -215,16 +239,13 @@ void PluginsPane::rebuild(const QString& keepSelected)
       if (!hasHeading) {
         auto* heading = new QListWidgetItem(category, list);
         heading->setData(Qt::UserRole, categoryRow);
-        heading->setFlags(Qt::NoItemFlags);
-        heading->setSizeHint(QSize(0, 34));
-        QFont headingFont = heading->font();
-        headingFont.setBold(true);
-        heading->setFont(headingFont);
+        heading->setData(PluginRowDelegate::isCategoryRole, true);
+        heading->setFlags(Qt::ItemIsEnabled);
         hasHeading = true;
       }
       auto* item = new QListWidgetItem(list);
       item->setData(Qt::UserRole, index);
-      item->setSizeHint(QSize(0, 62));
+      item->setData(PluginRowDelegate::descriptionRole, whatItDoes(package));
       Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
       if (busyReason.isEmpty() && package.latest.has_value() && !isRequired(package)) {
         flags |= Qt::ItemIsUserCheckable;
@@ -288,30 +309,83 @@ void PluginsPane::refreshRows()
     const Package& package = *packageOf(item);
     const bool isChecked = item->checkState() == Qt::Checked;
     const bool wasInstalled = installedNames.contains(package.name);
-    QString status;
+    QString state;
     if (!package.latest) {
-      status = QStringLiteral("No version published yet");
-    } else {
-      const QString version = package.latest->version;
-      const QString download = sizeText(package.latest->byteSize);
-      if (isRequired(package)) {
-        status = isInstalled && wasInstalled ? QStringLiteral("%1  %2  installed, required").arg(version, dot())
-          : QStringLiteral("%1  %2  installs with the game, required").arg(version, dot());
-      } else if (isInstalled && isChecked && !wasInstalled) {
-        status = QStringLiteral("%1  %2  will be installed, %3 download").arg(version, dot(), download);
-      } else if (isInstalled && !isChecked && wasInstalled) {
-        status = QStringLiteral("will be removed");
-      } else if (wasInstalled) {
-        status = QStringLiteral("%1  %2  installed").arg(version, dot());
-      } else if (isChecked) {
-        status = QStringLiteral("%1  %2  installs with the game, %3 download").arg(version, dot(), download);
-      } else {
-        status = QStringLiteral("%1  %2  %3 download").arg(version, dot(), download);
-      }
+      state = QStringLiteral("Not available yet");
+    } else if (isRequired(package)) {
+      state = QStringLiteral("Required");
+    } else if (isChecked != (isInstalled && wasInstalled)) {
+      state = isChecked ? QStringLiteral("Will be installed") : QStringLiteral("Will be removed");
+    } else if (wasInstalled) {
+      state = QStringLiteral("Installed");
     }
-    item->setText(QStringLiteral("%1\n%2").arg(package.label, status));
+    item->setData(PluginRowDelegate::stateRole, state);
+    // The first line is the row's name; a screen reader reads all of it.
+    item->setText(QStringList({package.label, state, item->data(PluginRowDelegate::descriptionRole).toString()}).join(QLatin1Char('\n')));
+  }
+  refreshGroupBoxes();
+  isRebuilding = wasRebuilding;
+}
+
+void PluginsPane::tickAll(const QString& category, bool isTicked)
+{
+  const bool wasRebuilding = isRebuilding;
+  isRebuilding = true;
+  for (int row = 0; row < list->count(); ++row) {
+    QListWidgetItem* item = list->item(row);
+    const Package* package = packageOf(item);
+    const Qt::CheckState wanted = isTicked ? Qt::Checked : Qt::Unchecked;
+    if (package == nullptr || (item->flags() & Qt::ItemIsUserCheckable) == 0 || (!category.isEmpty() && package->category != category)
+        || item->checkState() == wanted) {
+      continue;
+    }
+    item->setCheckState(wanted);
+    followNeeds(item);
   }
   isRebuilding = wasRebuilding;
+  refreshRows();
+  refreshButtons();
+  emit choiceChanged();
+}
+
+// Ticked when all of theirs are, half ticked when some are; without a box where there is nothing to choose.
+void PluginsPane::refreshGroupBoxes()
+{
+  struct Group {
+    int choices = 0;
+    int ticked = 0;
+    Qt::CheckState state() const { return ticked == 0 ? Qt::Unchecked : ticked == choices ? Qt::Checked : Qt::PartiallyChecked; }
+  };
+  QHash<QString, Group> groups;
+  Group all;
+  for (int row = 0; row < list->count(); ++row) {
+    const QListWidgetItem* item = list->item(row);
+    const Package* package = packageOf(list->item(row));
+    if (package != nullptr && (item->flags() & Qt::ItemIsUserCheckable) != 0) {
+      const int ticked = item->checkState() == Qt::Checked ? 1 : 0;
+      for (Group* group : {&groups[package->category], &all}) {
+        group->choices++;
+        group->ticked += ticked;
+      }
+    }
+  }
+  for (int row = 0; row < list->count(); ++row) {
+    QListWidgetItem* item = list->item(row);
+    if (item->data(Qt::UserRole).toInt() != categoryRow) {
+      continue;
+    }
+    const Group group = groups.value(item->text());
+    if (group.choices == 0) {
+      item->setFlags(Qt::ItemIsEnabled);
+      item->setData(Qt::CheckStateRole, QVariant());
+    } else {
+      item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+      item->setCheckState(group.state());
+    }
+  }
+  allBox->setVisible(all.choices > 0);
+  allBox->setTristate(all.state() == Qt::PartiallyChecked);
+  allBox->setCheckState(all.state());
 }
 
 QStringList PluginsPane::stagedOptionalPlugins() const
@@ -357,20 +431,13 @@ void PluginsPane::refreshButtons()
   applyButton->setEnabled(isInstalled && hasChanges && busyReason.isEmpty());
   applyButton->setToolTip(busyReason);
   resetButton->setEnabled(busyReason.isEmpty() && (isInstalled ? hasChanges : !staged.isEmpty()));
-  if (plugins.isEmpty()) {
-    intro->setText(QStringLiteral("This edition has no plugins."));
-  } else if (!busyReason.isEmpty()) {
-    intro->setText(busyReason);
-  } else if (isInstalled) {
-    intro->setText(QStringLiteral("Tick the optional plugins you want and press Apply changes. Unticking an installed plugin removes it; "
-      "files it keeps for your settings stay."));
-  } else {
-    intro->setText(QStringLiteral("Required plugins install with the game. Tick any optional plugins you want installed with it too."));
-  }
+  notice->setText(plugins.isEmpty() ? QStringLiteral("This edition has no plugins.") : busyReason);
+  notice->setVisible(!notice->text().isEmpty());
 }
 
 void PluginsPane::showHelp(const Package* package)
 {
+  help->setVisible(package != nullptr && package->screenshot.has_value());
   if (package == nullptr) {
     helpTitle->setText(QStringLiteral("Plugins"));
     helpRole->clear();
@@ -381,22 +448,10 @@ void PluginsPane::showHelp(const Package* package)
     return;
   }
   helpTitle->setText(package->label);
-  QString role = QStringLiteral("%1  %2  %3").arg(
+  const QString role = QStringLiteral("%1  %2  %3").arg(
     isRequired(*package) ? QStringLiteral("Required plugin") : QStringLiteral("Optional plugin"), dot(), package->category);
-  if (package->latest) {
-    role += QStringLiteral("  %1  %2").arg(dot(), package->latest->version);
-  }
-  QStringList needed;
-  for (const Package& other : plugins) {
-    if (package->needs.contains(other.name)) {
-      needed.append(other.label);
-    }
-  }
-  if (!needed.isEmpty()) {
-    role += QStringLiteral("\nNeeds %1, installed with it").arg(needed.join(QStringLiteral(", ")));
-  }
   helpRole->setText(role);
-  helpDescription->setText(package->description.isEmpty() ? QStringLiteral("No description yet.") : package->description);
+  helpDescription->setText(whatItDoes(*package));
   setSecondary(helpDescription, package->description.isEmpty());
   if (!package->screenshot) {
     helpScreenshot->clear();

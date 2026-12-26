@@ -8,14 +8,16 @@
 #include <QStringList>
 #include <QWidget>
 
+class QFrame;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
+class QCheckBox;
 class QPushButton;
 
-// The Plugins tab: every plugin of the game's edition as a checkbox row under its category, beside a help box with the
-// selected plugin's description and screenshot. Checking a box only stages a choice; the Apply button asks for it to
-// happen.
+// The Plugins tab: every plugin of the game's edition as a checkbox row that says what it does, the selected one in full,
+// under its category. A plugin with a screenshot shows it in a help box beside the list. A category's box and the one above the list tick all
+// of theirs. Checking a box only stages a choice; the Apply button asks for it to happen.
 class PluginsPane : public QWidget {
   Q_OBJECT
 
@@ -41,9 +43,14 @@ private:
   void rebuild(const QString& keepSelected);
   void restoreChoices(const QSet<QString>& ticked, const QSet<QString>& unticked);
   void followNeeds(QListWidgetItem* changed);
+  // Ticks or unticks every plugin the player may choose, of one category or of all when it is empty.
+  void tickAll(const QString& category, bool isTicked);
+  void refreshGroupBoxes();
   void refreshRows();
   void refreshButtons();
   void showHelp(const Package* package);
+  // Its description and the plugins it brings along.
+  QString whatItDoes(const Package& package) const;
   const Package* packageOf(QListWidgetItem* item) const;
   QString selectedName() const;
   QStringList stagedOptionalPlugins() const;
@@ -60,10 +67,12 @@ private:
   QHash<QString, QString> screenshotProblems;
   QHash<QString, bool> screenshotRequested;
   bool isRebuilding = false;
-  QLabel* intro;
+  QLabel* notice;
+  QCheckBox* allBox;
   QListWidget* list;
   QPushButton* applyButton;
   QPushButton* resetButton;
+  QFrame* help;
   QLabel* helpTitle;
   QLabel* helpRole;
   QLabel* helpDescription;
