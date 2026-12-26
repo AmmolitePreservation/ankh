@@ -150,6 +150,12 @@ Package parsePackage(const QJsonObject& object)
   for (const QJsonValue& value : requiredArray(object, "editions")) {
     package.editions.append(parseEdition(objectAt(value)));
   }
+  for (const QJsonValue& value : requiredArray(object, "needs")) {
+    if (!value.isString()) {
+      throw ReplyError{QStringLiteral("the package %1 needs something that is not a package name").arg(package.name)};
+    }
+    package.needs.append(value.toString());
+  }
   const QJsonValue latest = requiredValue(object, "latest");
   if (!latest.isNull()) {
     package.latest = parsePackageVersion(objectAt(latest));

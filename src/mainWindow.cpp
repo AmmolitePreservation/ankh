@@ -17,9 +17,12 @@
 #include "libraryPane.h"
 #include "settingsPage.h"
 #include "settingsPane.h"
+#include "sessionHealing.h"
+#include "sessionLayout.h"
 #include "sessionProcesses.h"
 #include "sessionsPage.h"
 #include "signInDialog.h"
+#include "thwargLauncherImport.h"
 #include "updateOffer.h"
 #include "turbineLauncher.h"
 #include "updateSheet.h"
@@ -285,6 +288,33 @@ MainWindow::MainWindow()
   connect(sessionsPage, &SessionsPage::secondsApartChanged, this, [this](int seconds) {
     settings.setValue(QStringLiteral("sessions/secondsApart"), seconds);
   });
+  connect(sessionsPage, &SessionsPage::arrangedChanged, this, [this](const QString& profileName, bool isArranged) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.isArranged = isArranged;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
+  connect(sessionsPage, &SessionsPage::smallScreenChanged, this, [this](const QString& profileName, const QString& screen) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.smallScreen = screen;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
+  connect(sessionsPage, &SessionsPage::keptRunningChanged, this, [this](const QString& profileName, bool isKeptRunning) {
+    QList<SessionProfile> edited = sessionProfiles;
+    for (SessionProfile& profile : edited) {
+      if (profile.name == profileName) {
+        profile.isKeptRunning = isKeptRunning;
+      }
+    }
+    saveSessionProfiles(edited, profileName);
+  });
   connect(sessionsPage, &SessionsPage::limitOverrideChanged, this, [this](const QString& server, bool isOverridden) {
     QStringList overridden = settings.value(QStringLiteral("sessions/limitOverrides")).toStringList();
     overridden.removeAll(server);
@@ -293,11 +323,22 @@ MainWindow::MainWindow()
     }
     settings.setValue(QStringLiteral("sessions/limitOverrides"), overridden);
   });
+  connect(sessionsPage, &SessionsPage::importRequested, this, &MainWindow::importThwargLauncher);
   connect(sessionsPage, &SessionsPage::startRequested, this, &MainWindow::startSessionProfile);
   connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
   connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
   sessionTimer.setInterval(2000);
-  connect(&sessionTimer, &QTimer::timeout, this, &MainWindow::refreshSessionStates);
+  connect(&sessionTimer, &QTimer::timeout, this, [this] {
+    healSessions();
+    askSessions();
+    refreshSessionStates();
+  });
+  sessionClock.start();
+  startQueueTimer.setInterval(500);
+  arrangeTimer.setInterval(200);
+  connect(&arrangeTimer, &QTimer::timeout, this, &MainWindow::arrangeSessionWindows);
+  arrangeTimer.start();
+  connect(&startQueueTimer, &QTimer::timeout, this, &MainWindow::advanceStartQueue);
   sessionTimer.start();
   connect(settingsButton, &QPushButton::clicked, this, [this] { showSettings(0); });
   connect(settingsPane, &SettingsPane::sectionSelected, settingsPage, &SettingsPage::showSection);
@@ -715,10 +756,16 @@ void MainWindow::refreshInstallState()
     if (update) {
       QStringList changes;
       for (const Package& package : update->fetch) {
-        changes.append(QStringLiteral("%1 %2").arg(package.label, package.latest->version));
+        changes.append(package.label);
       }
       for (const QString& name : update->removed) {
         changes.append(QStringLiteral("%1 removed").arg(name));
+      }
+      const qsizetype mostNamed = 3;
+      if (changes.size() > mostNamed + 1) {
+        const qsizetype others = changes.size() - mostNamed;
+        changes = changes.mid(0, mostNamed);
+        changes.append(QStringLiteral("%1 more").arg(others));
       }
       gamePage->setInstallState(InstallState::updateAvailable,
         statusLine(installNotes.value(shownGame.id), QStringLiteral("Update available: %1").arg(changes.join(QStringLiteral(", ")))));
@@ -1041,6 +1088,75 @@ void MainWindow::refreshSessionChoices()
     choices.append(choice);
   }
   sessionsPage->setChoices(choices);
+  sessionsPage->setImportOffered(thwargLauncherGame() && QDir(thwargLauncherFolder()).exists(QStringLiteral("Accounts.txt")));
+}
+
+std::optional<Game> MainWindow::thwargLauncherGame() const
+{
+  for (const Game& game : installedMuseumGames()) {
+    if (game.title == QStringLiteral("Asheron's Call") && communityServerSourceFor(game.title, game.variant) != nullptr) {
+      return game;
+    }
+  }
+  return std::nullopt;
+}
+
+void MainWindow::importThwargLauncher()
+{
+  const std::optional<Game> game = thwargLauncherGame();
+  if (!game) {
+    return;
+  }
+  const CommunityServerSource* source = communityServerSourceFor(game->title, game->variant);
+  QStringList servers;
+  for (const CommunityServer& server : parseCommunityServers(communityFeed->document(*source), source->emulator).servers) {
+    servers.append(server.name);
+  }
+  const QDir folder(thwargLauncherFolder());
+  const auto contentsOf = [](const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+  QMap<QString, QByteArray> files;
+  const QDir profileFolder(folder.absoluteFilePath(QStringLiteral("Profiles")));
+  for (const QFileInfo& file : profileFolder.entryInfoList({QStringLiteral("*.txt")}, QDir::Files)) {
+    files.insert(file.completeBaseName(), contentsOf(file.absoluteFilePath()));
+  }
+  const ThwargLauncherImport taken = readThwargLauncher(contentsOf(folder.absoluteFilePath(QStringLiteral("Accounts.txt"))), files, game->id, servers);
+  const QString title = QStringLiteral("Import from ThwargLauncher");
+  if (taken.profiles.isEmpty()) {
+    const QStringList lines = QStringList{QStringLiteral("ThwargLauncher has no profile with a server and an account ticked that Ankh can start.")}
+      + taken.notes;
+    QMessageBox::information(this, title, lines.join(QLatin1Char('\n')));
+    return;
+  }
+  QStringList names;
+  for (const SessionProfile& profile : taken.profiles) {
+    names.append(QStringLiteral("%1 (%2 %3)").arg(profile.name).arg(profile.copies.size())
+      .arg(profile.copies.size() == 1 ? QStringLiteral("copy") : QStringLiteral("copies")));
+  }
+  QString text = QStringLiteral("Take over these profiles, and the %1 %2 they sign in with?\n\n%3\n\nThe passwords go into Windows "
+    "Credential Manager, for your Windows account only. ThwargLauncher and its files stay as they are.").arg(taken.logins.size())
+    .arg(taken.logins.size() == 1 ? QStringLiteral("login") : QStringLiteral("logins"), names.join(QLatin1Char('\n')));
+  if (!taken.notes.isEmpty()) {
+    text += QStringLiteral("\n\n") + taken.notes.join(QLatin1Char('\n'));
+  }
+  if (QMessageBox::question(this, title, text) != QMessageBox::Yes) {
+    return;
+  }
+  for (const ThwargLauncherImport::Login& login : taken.logins) {
+    GameLoginStore(game->title, game->variant, login.server).save(login.account, login.password);
+  }
+  QList<SessionProfile> edited = sessionProfiles;
+  for (SessionProfile profile : taken.profiles) {
+    const QString name = profile.name;
+    for (int number = 2; !sessionProfileProblem(profile, edited).isEmpty(); number++) {
+      profile.name = QStringLiteral("%1 %2").arg(name).arg(number);
+    }
+    edited.append(profile);
+  }
+  saveSessionProfiles(edited, edited.last().name);
+  refreshSessionChoices();
 }
 
 void MainWindow::refreshSessionStates()
@@ -1068,8 +1184,17 @@ void MainWindow::refreshSessionStates()
         status = running.state;
       } else if (isProcessRunning(running.processID)) {
         status = (running.state == closingState ? QStringLiteral("Closing (process %1)") : QStringLiteral("Running (process %1)")).arg(running.processID);
+        const QString told = running.report && running.state != closingState ? describeSession(*running.report) : QString();
+        if (!told.isEmpty()) {
+          status = QStringLiteral("%1 (process %2)").arg(told).arg(running.processID);
+        }
+        if (running.silentSince) {
+          status = QStringLiteral("Not answering for %1 s (process %2)").arg((sessionClock.elapsed() - *running.silentSince) / 1000).arg(running.processID);
+        }
+      } else if (running.state == forcedState) {
+        status = QStringLiteral("Ended: it did not close, so Ankh ended it");
       } else {
-        status = running.state == forcedState ? QStringLiteral("Ended: it did not close, so Ankh ended it") : QStringLiteral("Ended");
+        status = running.state.isEmpty() ? QStringLiteral("Ended") : running.state;
       }
       break;
     }
@@ -1177,15 +1302,238 @@ void MainWindow::startSessionProfile(const QString& profileName)
       QStringLiteral("Held back: %1 allows %2 at once").arg(copy.server).arg(limits.value(copy.server))});
   }
   const int secondsApart = sessionsPage->secondsApart();
-  for (int order = 0; order < plan.starting.size(); order++) {
+  for (int index : plan.starting) {
     const int startID = nextStartID++;
-    runningCopies.append(RunningCopy{startID, profile->name, profile->copies[plan.starting[order]], 0,
-      order == 0 ? QStringLiteral("Starting") : QStringLiteral("Waiting to start")});
-    QTimer::singleShot(order * secondsApart * 1000, this, [this, startID] { startSessionCopy(startID); });
+    runningCopies.append(RunningCopy{startID, profile->name, profile->copies[index], 0, QStringLiteral("Waiting to start")});
+    startQueue.append(startID);
   }
+  advanceStartQueue();
   sessionsPage->setNote(plan.starting.isEmpty() ? QStringLiteral("Every copy of %1 is already running or held back.").arg(profile->name)
-    : QStringLiteral("Starting %1 of %2's copies, %3 seconds apart.").arg(plan.starting.size()).arg(profile->name).arg(secondsApart));
+    : QStringLiteral("Starting %1 of %2's copies, at least %3 seconds apart, each once the one before is signed in.").arg(plan.starting.size())
+      .arg(profile->name).arg(secondsApart));
   refreshSessionStates();
+}
+
+void MainWindow::askSessions()
+{
+  for (const RunningCopy& running : runningCopies) {
+    if (running.process == nullptr || !running.process->isRunning()) {
+      continue;
+    }
+    const qint64 processID = running.processID;
+    askSession(processID, this, [this, processID](const std::optional<SessionReport>& report) {
+      for (RunningCopy& entry : runningCopies) {
+        // A game busy loading does not answer; what it said last stands.
+        if (entry.processID == processID && report) {
+          entry.report = report;
+          entry.wasInWorld = entry.wasInWorld || isInWorld(*report);
+          const bool isDropped = entry.wasInWorld && !isPastSignIn(*report) && report->screen != QLatin1String("unknown") &&
+            processInFront() != processID;
+          if (!isDropped) {
+            entry.droppedSince.reset();
+          } else if (!entry.droppedSince) {
+            entry.droppedSince = sessionClock.elapsed();
+          }
+        }
+      }
+    });
+  }
+}
+
+// A game whose display plugin has no such command, or whose picture cannot shrink, stays where it is and is not asked again.
+void MainWindow::placeSessionWindow(RunningCopy& running, const QRect& place, bool isSmall)
+{
+  if (running.place == place) {
+    return;
+  }
+  running.place = place;
+  const QByteArray command = place.isEmpty() ? QByteArray("place monitor") : QStringLiteral("place %1 %2 %3 %4%5").arg(place.x()).arg(place.y())
+    .arg(place.width()).arg(place.height()).arg(isSmall ? QStringLiteral(" small") : QString()).toLatin1();
+  const QString label = describeCopy(running.copy);
+  sendToGame(running.processID, command, this, [this, label](const QByteArray& answer) {
+    if (!answer.startsWith("ok")) {
+      sessionsPage->setNote(QStringLiteral("%1 keeps the whole screen: %2").arg(label, answer.isEmpty() ? QStringLiteral("it did not answer.")
+        : QString::fromLatin1(answer.mid(answer.indexOf(' ') + 1).trimmed())));
+    }
+  });
+}
+
+// The running games of the arranged profiles share the screen the first of them is on; the one the player brings to the front
+// becomes the large one. A game takes its place once it is past its start, when its window is there.
+void MainWindow::arrangeSessionWindows()
+{
+  QList<int> running;
+  int inFront = 0;
+  const qint64 frontProcess = processInFront();
+  for (RunningCopy& copy : runningCopies) {
+    if (copy.process == nullptr || !copy.process->isRunning() || !copy.report) {
+      continue;
+    }
+    const bool isArranged = std::any_of(sessionProfiles.begin(), sessionProfiles.end(),
+      [&copy](const SessionProfile& profile) { return profile.name == copy.profile && profile.isArranged; });
+    if (!isArranged) {
+      placeSessionWindow(copy, QRect(), false);
+      continue;
+    }
+    if (copy.report->screen == QLatin1String("starting")) {
+      continue;
+    }
+    running.append(copy.startID);
+    inFront = copy.processID == frontProcess ? copy.startID : inFront;
+  }
+  const bool wasArranged = !arrangedPlaces.isEmpty();
+  updatePlaces(arrangedPlaces, running, inFront);
+  if (arrangedPlaces.isEmpty() == wasArranged) {
+    const HWND window = reinterpret_cast<HWND>(winId());
+    if (wasArranged) {
+      UnregisterHotKey(window, nextGameHotkey);
+      UnregisterHotKey(window, previousGameHotkey);
+    } else if (!RegisterHotKey(window, nextGameHotkey, MOD_CONTROL | MOD_ALT, VK_NEXT)
+               || !RegisterHotKey(window, previousGameHotkey, MOD_CONTROL | MOD_ALT, VK_PRIOR)) {
+      sessionsPage->setNote(QStringLiteral("Another program has Ctrl+Alt+Page Down or Page Up, so only a click changes the large game."));
+    }
+  }
+  if (arrangedPlaces.isEmpty()) {
+    largeScreen.clear();
+    return;
+  }
+  const auto copyOf = [this](int startID) {
+    return std::find_if(runningCopies.begin(), runningCopies.end(), [startID](const RunningCopy& copy) { return copy.startID == startID; });
+  };
+  const RunningCopy& large = *copyOf(arrangedPlaces.first());
+  const QString largeNow = screenOf(large.processID);
+  if (largeNow.isEmpty()) {
+    return;
+  }
+  const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
+    [&large](const SessionProfile& candidate) { return candidate.name == large.profile; });
+  const QList<ScreenArea> screens = connectedScreens();
+  const auto screenNamed = [&screens](const QString& name) {
+    const auto found = std::find_if(screens.begin(), screens.end(), [&name](const ScreenArea& screen) { return screen.name == name; });
+    return found == screens.end() ? ScreenArea{} : *found;
+  };
+  const QRect smallArea = screenNamed(profile->smallScreen).free;
+  // A game that has just become the large one is still on the small ones' screen.
+  if (smallArea.isEmpty() || largeNow != profile->smallScreen) {
+    largeScreen = largeNow;
+  } else if (largeScreen.isEmpty()) {
+    const auto other = std::find_if(screens.begin(), screens.end(), [&profile](const ScreenArea& screen) { return screen.name != profile->smallScreen; });
+    largeScreen = other == screens.end() ? largeNow : other->name;
+  }
+  const bool isApart = !smallArea.isEmpty() && largeScreen != profile->smallScreen;
+  const ScreenArea screen = screenNamed(largeScreen);
+  const QList<QRect> places = isApart ? arrangeSessionsApart(screen.free, smallArea, screen.whole.size(), int(arrangedPlaces.size()))
+    : arrangeSessions(screen.free, int(arrangedPlaces.size()));
+  for (int index = 0; index < places.size(); index++) {
+    placeSessionWindow(*copyOf(arrangedPlaces[index]), places[index], index > 0);
+  }
+}
+
+// The next or previous of the games sharing the screen, in the order the profile lists them, comes to the front, and with
+// that to the large place.
+void MainWindow::bringNextToFront(int step)
+{
+  QList<int> order = arrangedPlaces;
+  std::sort(order.begin(), order.end());
+  if (order.size() < 2) {
+    return;
+  }
+  const qsizetype next = (order.indexOf(arrangedPlaces.first()) + step + order.size()) % order.size();
+  for (const RunningCopy& running : runningCopies) {
+    if (running.startID == order[next]) {
+      bringProcessToFront(running.processID);
+    }
+  }
+}
+
+// Starts the next copy once the one before it is signed in, so a server has one sign-in at a time to deal with: a game that
+// does not say where it stands is given the time between copies alone, and one that hangs at its sign-in a minute.
+void MainWindow::advanceStartQueue()
+{
+  const qint64 now = sessionClock.elapsed();
+  if (lastStarted && now - lastStartedAt < sessionsPage->secondsApart() * 1000) {
+    startQueueTimer.start();
+    return;
+  }
+  const auto before = std::find_if(runningCopies.begin(), runningCopies.end(),
+    [this](const RunningCopy& running) { return lastStarted && running.startID == *lastStarted; });
+  const bool isBeforeRunning = before != runningCopies.end() && before->process != nullptr && before->process->isRunning();
+  const bool isBeforeSigningIn = isBeforeRunning && before->report && before->report->screen != QLatin1String("unknown") && !isPastSignIn(*before->report);
+  // A game takes a few seconds until it can say anything.
+  const bool isBeforeUnheard = isBeforeRunning && !before->report && now - lastStartedAt < firstReportSeconds * 1000;
+  if (isBeforeUnheard || (isBeforeSigningIn && now - lastStartedAt < signInWaitSeconds * 1000)) {
+    startQueueTimer.start();
+    return;
+  }
+  // One that Stop all has taken off the list since is passed over.
+  while (!startQueue.isEmpty()) {
+    const int startID = startQueue.takeFirst();
+    if (std::any_of(runningCopies.begin(), runningCopies.end(), [startID](const RunningCopy& running) { return running.startID == startID; })) {
+      lastStarted = startID;
+      lastStartedAt = now;
+      startSessionCopy(startID);
+      break;
+    }
+  }
+  if (startQueue.isEmpty()) {
+    startQueueTimer.stop();
+  } else {
+    startQueueTimer.start();
+  }
+}
+
+// The copies of the profiles that are kept running: a frozen one is ended, and one that crashed or was ended starts again.
+void MainWindow::healSessions()
+{
+  const qint64 now = sessionClock.elapsed();
+  for (RunningCopy& running : runningCopies) {
+    if (running.process == nullptr || running.state == closingState || running.state == forcedState) {
+      continue;
+    }
+    const bool isRunning = running.process->isRunning();
+    if (!isRunning || isProcessAnswering(running.processID)) {
+      running.silentSince.reset();
+    } else if (!running.silentSince) {
+      running.silentSince = now;
+    }
+    const bool isKeptRunning = std::any_of(sessionProfiles.begin(), sessionProfiles.end(),
+      [&running](const SessionProfile& profile) { return profile.name == running.profile && profile.isKeptRunning; });
+    if (!isKeptRunning) {
+      continue;
+    }
+    CopyHealth health;
+    health.isRunning = isRunning;
+    health.exitCode = running.process->exitCode().value_or(0);
+    health.silentSeconds = running.silentSince ? (now - *running.silentSince) / 1000 : 0;
+    health.unheardSeconds = running.report && isInWorld(*running.report) ? running.report->unheardSeconds.value_or(0) : 0;
+    health.droppedSeconds = running.droppedSince ? (now - *running.droppedSince) / 1000 : 0;
+    for (qint64 at : running.restartedAt) {
+      health.restartsAgo.append((now - at) / 1000);
+    }
+    switch (healingFor(health)) {
+    case Healing::leaveAlone:
+      break;
+    case Healing::end:
+      running.endReason = describeEnding(health);
+      endProcess(running.processID);
+      break;
+    case Healing::startAgain: {
+      running.state = QStringLiteral("Waiting to start again: it %1").arg(running.endReason.isEmpty() ? describeEnd(health.exitCode)
+        : running.endReason);
+      running.restartedAt.append(now);
+      running.processID = 0;
+      running.process.reset();
+      const int startID = running.startID;
+      QTimer::singleShot(restartDelaySeconds * 1000, this, [this, startID] { startSessionCopy(startID); });
+      break;
+    }
+    case Healing::giveUp:
+      running.state = QStringLiteral("Left alone: it %1, for the %2th time in %3 minutes")
+        .arg(running.endReason.isEmpty() ? describeEnd(health.exitCode) : running.endReason).arg(restartsAllowed + 1).arg(restartWindowSeconds / 60);
+      running.process.reset();
+      break;
+    }
+  }
 }
 
 void MainWindow::startSessionCopy(int startID)
@@ -1229,6 +1577,13 @@ void MainWindow::startSessionCopy(int startID)
     for (RunningCopy& entry : runningCopies) {
       if (entry.startID == startID) {
         entry.processID = isStarted ? processID : 0;
+        entry.process = isStarted ? WatchedProcess::watch(processID) : nullptr;
+        entry.silentSince.reset();
+        entry.report.reset();
+        entry.wasInWorld = false;
+        entry.droppedSince.reset();
+        entry.endReason.clear();
+        entry.place = QRect();
         entry.state = isStarted ? QString() : QStringLiteral("Could not start %1").arg(QDir::toNativeSeparators(program));
       }
     }
@@ -1451,6 +1806,7 @@ void MainWindow::startUpdate(const Game& game)
 void MainWindow::runPlan(const Game& game, const InstallPlan& startingPlan)
 {
   if (installJob != nullptr) {
+    gamePage->setInstalled(QStringLiteral("%1 is being installed. Try again when it is done.").arg(installingLabel), QString());
     return;
   }
   std::optional<InstallPlan> plan = startingPlan;
@@ -1677,6 +2033,13 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
   }
   MSG* msg = static_cast<MSG*>(message);
   switch (msg->message) {
+  case WM_HOTKEY:
+    if (msg->wParam == nextGameHotkey || msg->wParam == previousGameHotkey) {
+      bringNextToFront(msg->wParam == nextGameHotkey ? 1 : -1);
+      *result = 0;
+      return true;
+    }
+    break;
   case WM_NCCALCSIZE:
     if (msg->wParam) {
       if (IsZoomed(msg->hwnd)) {

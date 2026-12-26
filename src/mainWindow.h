@@ -6,9 +6,12 @@
 #include "installJob.h"
 #include "installLibrary.h"
 #include "palette.h"
+#include "sessionProcesses.h"
 #include "sessionProfiles.h"
+#include "sessionReport.h"
 #include "updateOffer.h"
 
+#include <QElapsedTimer>
 #include <QMap>
 #include <QSettings>
 #include <QTimer>
@@ -101,9 +104,19 @@ private:
   QList<Game> installedMuseumGames() const;
   QMap<QString, int> communityClientLimits(const Game& game) const;
   void refreshSessionChoices();
+  // The installed game ThwargLauncher starts copies of, and its community servers.
+  std::optional<Game> thwargLauncherGame() const;
+  void importThwargLauncher();
   void refreshSessionStates();
   void startSessionProfile(const QString& profileName);
+  struct RunningCopy;
   void startSessionCopy(int startID);
+  void healSessions();
+  void askSessions();
+  void advanceStartQueue();
+  void arrangeSessionWindows();
+  void placeSessionWindow(RunningCopy& running, const QRect& place, bool isSmall);
+  void bringNextToFront(int step);
   void stopSessionProfile(const QString& profileName);
   QString describeCopy(const SessionCopy& copy) const;
   void bringSessionCopyToFront(const QString& profileName, int copyIndex);
@@ -155,14 +168,44 @@ private:
     SessionCopy copy;
     qint64 processID = 0;
     QString state;
+    // From the start of the game on; null when it was gone before Ankh could look.
+    std::shared_ptr<WatchedProcess> process;
+    // When its window stopped answering, and when Ankh started it again, by sessionClock's milliseconds.
+    std::optional<qint64> silentSince;
+    QList<qint64> restartedAt;
+    // What the game last said; std::nullopt before it has, and of one that does not.
+    std::optional<SessionReport> report;
+    // It has been in the world since it started, and since when it is back at the sign-in screen with nobody at it.
+    bool wasInWorld = false;
+    std::optional<qint64> droppedSince;
+    // Why Ankh ended it, until it is started again.
+    QString endReason;
+    // Where Ankh has put its window; empty for over its monitor, where it puts itself.
+    QRect place;
   };
   SessionsPage* sessionsPage = nullptr;
   QPushButton* sessionsNavigation = nullptr;
   QList<SessionProfile> sessionProfiles;
   QList<RunningCopy> runningCopies;
   int nextStartID = 1;
+  QElapsedTimer sessionClock;
+  // The copies waiting to start, in order, and the one before them with the time it was started.
+  QList<int> startQueue;
+  QTimer startQueueTimer;
+  // The games that share a screen, the large one first (updatePlaces), and what is looked at to follow the one in front.
+  QList<int> arrangedPlaces;
+  // The large one's, when the small ones are on another.
+  QString largeScreen;
+  QTimer arrangeTimer;
+  std::optional<int> lastStarted;
+  qint64 lastStartedAt = 0;
   QTimer sessionTimer;
   static constexpr int stopWaitSeconds = 30;
+  static constexpr int restartDelaySeconds = 10;
+  static constexpr int signInWaitSeconds = 60;
+  static constexpr int firstReportSeconds = 10;
+  static constexpr int nextGameHotkey = 1;
+  static constexpr int previousGameHotkey = 2;
   inline static const QString closingState = QStringLiteral("Closing");
   inline static const QString forcedState = QStringLiteral("Ended by Ankh");
   Game shownGame{};

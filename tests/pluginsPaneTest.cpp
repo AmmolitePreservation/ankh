@@ -2,6 +2,7 @@
 #include "pluginsPane.h"
 
 #include <QBuffer>
+#include <QCheckBox>
 #include <QImage>
 #include <QLabel>
 #include <QListWidget>
@@ -100,6 +101,21 @@ class PluginsPaneTest : public QObject {
   Q_OBJECT
 
 private slots:
+  void aPluginIsTickedWithTheOnesItNeeds()
+  {
+    QList<Package> plugins = editionPlugins();
+    plugins[2].needs = {QStringLiteral("alpha-maps"), QStringLiteral("alpha-login")};
+    PluginsPane pane;
+    pane.showPlugins(plugins, true, {QStringLiteral("alpha-login")}, QString(), false);
+    rowOf(pane, QStringLiteral("Alpha bars"))->setCheckState(Qt::Checked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha maps"))->checkState(), Qt::Checked);
+    QCOMPARE(pane.chosenOptionalPlugins(), QStringList({QStringLiteral("alpha-maps"), QStringLiteral("alpha-bars")}));
+    rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Unchecked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha bars"))->checkState(), Qt::Unchecked);
+    listOf(pane)->setCurrentItem(rowOf(pane, QStringLiteral("Alpha bars")));
+    QVERIFY(labelWith(pane, QStringLiteral("Installed together with Alpha maps.")) != nullptr);
+  }
+
   void initTestCase()
   {
     qRegisterMetaType<Package>();
@@ -113,7 +129,7 @@ private slots:
     QCOMPARE(rowTitles(pane), QStringList({QStringLiteral("Display"), QStringLiteral("Alpha maps"), QStringLiteral("Alpha bars"),
       QStringLiteral("Login"), QStringLiteral("Alpha login"), QStringLiteral("Automation"), QStringLiteral("Alpha soon")}));
     for (const QString& category : {QStringLiteral("Display"), QStringLiteral("Login"), QStringLiteral("Automation")}) {
-      QCOMPARE(rowOf(pane, category)->flags(), Qt::ItemFlags(Qt::NoItemFlags));
+      QVERIFY(!(rowOf(pane, category)->flags() & Qt::ItemIsSelectable));
     }
     QCOMPARE(listOf(pane)->currentItem(), rowOf(pane, QStringLiteral("Alpha maps")));
     QVERIFY(labelWith(pane, QStringLiteral("Optional plugin")) != nullptr);
@@ -138,8 +154,8 @@ private slots:
     QCOMPARE(rowTitles(pane).mid(7), QStringList({QStringLiteral("Research"), QStringLiteral("Alpha capture")}));
     QVERIFY(rowOf(pane, QStringLiteral("Alpha capture"))->checkState() == Qt::Checked);
     rowOf(pane, QStringLiteral("Alpha capture"))->setCheckState(Qt::Unchecked);
-    QVERIFY(rowOf(pane, QStringLiteral("Alpha capture"))->text().contains(QStringLiteral("will be removed")));
-    QVERIFY(pane.chosenOptionalPlugins().isEmpty());
+    QVERIFY(rowOf(pane, QStringLiteral("Alpha capture"))->text().contains(QStringLiteral("Will be removed")));
+    QCOMPARE(pane.chosenOptionalPlugins(), QStringList({QStringLiteral("alpha-bars")}));
   }
 
   void beforeAnInstallRequiredPluginsAreTickedAndLockedAndOptionalOnesAreYoursToTick()
@@ -151,12 +167,11 @@ private slots:
     QListWidgetItem* soon = rowOf(pane, QStringLiteral("Alpha soon"));
     QVERIFY(login->checkState() == Qt::Checked);
     QVERIFY(!(login->flags() & Qt::ItemIsUserCheckable));
-    QVERIFY(login->text().contains(QStringLiteral("installs with the game, required")));
+    QVERIFY(login->text().contains(QStringLiteral("Required")));
     QVERIFY(maps->flags() & Qt::ItemIsUserCheckable);
     QVERIFY(maps->checkState() == Qt::Unchecked);
-    QVERIFY(maps->text().contains(QStringLiteral("MB download")));
     QVERIFY(!(soon->flags() & Qt::ItemIsUserCheckable));
-    QVERIFY(soon->text().contains(QStringLiteral("No version published yet")));
+    QVERIFY(soon->text().contains(QStringLiteral("Not available yet")));
     QVERIFY(!buttonLabelled(pane, QStringLiteral("Apply changes"))->isVisibleTo(&pane));
     QVERIFY(pane.chosenOptionalPlugins().isEmpty());
 
@@ -164,7 +179,7 @@ private slots:
     maps->setCheckState(Qt::Checked);
     QCOMPARE(changed.count(), 1);
     QCOMPARE(pane.chosenOptionalPlugins(), QStringList{QStringLiteral("alpha-maps")});
-    QVERIFY(maps->text().contains(QStringLiteral("installs with the game")));
+    QVERIFY(maps->text().contains(QStringLiteral("Will be installed")));
     QVERIFY(buttonLabelled(pane, QStringLiteral("Reset"))->isEnabled());
     buttonLabelled(pane, QStringLiteral("Reset"))->click();
     QVERIFY(pane.chosenOptionalPlugins().isEmpty());
@@ -174,9 +189,9 @@ private slots:
   {
     PluginsPane pane;
     pane.showPlugins(editionPlugins(), true, {QStringLiteral("alpha-login"), QStringLiteral("alpha-maps")}, QString(), false);
-    QVERIFY(rowOf(pane, QStringLiteral("Alpha login"))->text().contains(QStringLiteral("installed, required")));
+    QVERIFY(rowOf(pane, QStringLiteral("Alpha login"))->text().contains(QStringLiteral("Required")));
     QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->checkState() == Qt::Checked);
-    QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->text().contains(QStringLiteral("installed")));
+    QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->text().contains(QStringLiteral("Installed")));
     QPushButton* apply = buttonLabelled(pane, QStringLiteral("Apply changes"));
     QVERIFY(apply->isVisibleTo(&pane));
     QVERIFY(!apply->isEnabled());
@@ -184,8 +199,8 @@ private slots:
     QSignalSpy applied(&pane, &PluginsPane::applyRequested);
     rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Unchecked);
     rowOf(pane, QStringLiteral("Alpha bars"))->setCheckState(Qt::Checked);
-    QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->text().contains(QStringLiteral("will be removed")));
-    QVERIFY(rowOf(pane, QStringLiteral("Alpha bars"))->text().contains(QStringLiteral("will be installed")));
+    QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->text().contains(QStringLiteral("Will be removed")));
+    QVERIFY(rowOf(pane, QStringLiteral("Alpha bars"))->text().contains(QStringLiteral("Will be installed")));
     QVERIFY(apply->isEnabled());
     QCOMPARE(applied.count(), 0);
     apply->click();
@@ -208,6 +223,80 @@ private slots:
     pane.showPlugins(editionPlugins(), true, {QStringLiteral("alpha-login"), QStringLiteral("alpha-bars")}, QString(), false);
     QVERIFY(rowOf(pane, QStringLiteral("Alpha bars"))->checkState() == Qt::Checked);
     QVERIFY(rowOf(pane, QStringLiteral("Alpha maps"))->checkState() == Qt::Unchecked);
+  }
+
+  void whatYouTickedStaysOverANewVersionAndAnInstallThatRuns()
+  {
+    PluginsPane pane;
+    const QStringList installed = {QStringLiteral("alpha-login"), QStringLiteral("alpha-bars")};
+    QList<Package> plugins = editionPlugins();
+    pane.showPlugins(plugins, true, installed, QString(), false);
+    rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Checked);
+    rowOf(pane, QStringLiteral("Alpha bars"))->setCheckState(Qt::Unchecked);
+    pane.showPlugins(plugins, true, installed, QStringLiteral("Plugins cannot change while an install runs."), false);
+    for (Package& package : plugins) {
+      if (package.latest) {
+        package.latest->version += QStringLiteral(".1");
+      }
+    }
+    pane.showPlugins(plugins, true, installed, QString(), false);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha maps"))->checkState(), Qt::Checked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha bars"))->checkState(), Qt::Unchecked);
+    QVERIFY(buttonLabelled(pane, QStringLiteral("Apply changes"))->isEnabled());
+  }
+
+  void aCategorysBoxAndTheOneOnTopTickEveryPluginOfTheirsThatCanBeChosen()
+  {
+    PluginsPane pane;
+    pane.showPlugins(editionPlugins(), true, {QStringLiteral("alpha-login")}, QString(), false);
+    auto* all = pane.findChild<QCheckBox*>(QStringLiteral("allPlugins"));
+    QCOMPARE(all->checkState(), Qt::Unchecked);
+    QVERIFY(!(rowOf(pane, QStringLiteral("Login"))->flags() & Qt::ItemIsUserCheckable));
+    QVERIFY(!(rowOf(pane, QStringLiteral("Automation"))->flags() & Qt::ItemIsUserCheckable));
+
+    rowOf(pane, QStringLiteral("Alpha maps"))->setCheckState(Qt::Checked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Display"))->checkState(), Qt::PartiallyChecked);
+    QCOMPARE(all->checkState(), Qt::PartiallyChecked);
+    rowOf(pane, QStringLiteral("Display"))->setCheckState(Qt::Checked);
+    QCOMPARE(pane.chosenOptionalPlugins(), QStringList({QStringLiteral("alpha-maps"), QStringLiteral("alpha-bars")}));
+    QCOMPARE(all->checkState(), Qt::Checked);
+
+    all->click();
+    QVERIFY(pane.chosenOptionalPlugins().isEmpty());
+    QCOMPARE(rowOf(pane, QStringLiteral("Display"))->checkState(), Qt::Unchecked);
+    QCOMPARE(rowOf(pane, QStringLiteral("Alpha login"))->checkState(), Qt::Checked);
+    all->click();
+    QCOMPARE(pane.chosenOptionalPlugins().size(), 2);
+    QVERIFY(buttonLabelled(pane, QStringLiteral("Apply changes"))->isEnabled());
+  }
+
+  void aRowSaysWhatThePluginDoesAndNeitherVersionNorSize()
+  {
+    PluginsPane pane;
+    pane.showPlugins(editionPlugins(), false, {}, QString(), false);
+    const QString row = rowOf(pane, QStringLiteral("Alpha maps"))->text();
+    QVERIFY(row.contains(QStringLiteral("Adds zone maps.")));
+    QVERIFY(!row.contains(QStringLiteral("2026")));
+    QVERIFY(!row.contains(QStringLiteral("MB")));
+  }
+
+  void aClickLeftOfTheTextTicksAndOneOnTheTextOnlySelects()
+  {
+    PluginsPane pane;
+    pane.resize(900, 600);
+    pane.show();
+    pane.showPlugins(editionPlugins(), false, {}, QString(), false);
+    QListWidget* list = listOf(pane);
+    QListWidgetItem* maps = rowOf(pane, QStringLiteral("Alpha maps"));
+    const QRect place = list->visualItemRect(maps);
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(place.left() + 200, place.center().y()));
+    QCOMPARE(list->currentItem(), maps);
+    QCOMPARE(maps->checkState(), Qt::Unchecked);
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(place.left() + 4, place.bottom() - 2));
+    QCOMPARE(maps->checkState(), Qt::Checked);
+    const QRect heading = list->visualItemRect(rowOf(pane, QStringLiteral("Display")));
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, heading.center());
+    QCOMPARE(pane.chosenOptionalPlugins().size(), 2);
   }
 
   void whileAnInstallRunsNothingCanBeTickedOrApplied()
