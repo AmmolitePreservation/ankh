@@ -756,10 +756,16 @@ void MainWindow::refreshInstallState()
     if (update) {
       QStringList changes;
       for (const Package& package : update->fetch) {
-        changes.append(QStringLiteral("%1 %2").arg(package.label, package.latest->version));
+        changes.append(package.label);
       }
       for (const QString& name : update->removed) {
         changes.append(QStringLiteral("%1 removed").arg(name));
+      }
+      const qsizetype mostNamed = 3;
+      if (changes.size() > mostNamed + 1) {
+        const qsizetype others = changes.size() - mostNamed;
+        changes = changes.mid(0, mostNamed);
+        changes.append(QStringLiteral("%1 more").arg(others));
       }
       gamePage->setInstallState(InstallState::updateAvailable,
         statusLine(installNotes.value(shownGame.id), QStringLiteral("Update available: %1").arg(changes.join(QStringLiteral(", ")))));

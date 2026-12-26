@@ -2,6 +2,7 @@
 
 #include <QLabel>
 #include <QLayout>
+#include <QScrollArea>
 #include <QtTest>
 
 namespace {
@@ -79,6 +80,27 @@ private slots:
     QVERIFY(!bottomBarTexts(page).contains(problem));
     QCOMPARE(labelTexts(&page).count(problem), 1);
     QVERIFY(!labelTexts(&page).contains(QStringLiteral("Up to date")));
+  }
+
+  void thePlayTabIsNoWiderForManyInstalledPlugins()
+  {
+    GamePage page;
+    page.showGame(installedGame());
+    QList<Package> packages;
+    QStringList names;
+    for (int index = 0; index < 20; ++index) {
+      const QString name = QStringLiteral("alpha-plugin%1").arg(index);
+      Package package{name, QStringLiteral("A plugin with a longer name %1").arg(index), QStringLiteral("optionalPlugin"),
+        {{installedGame().title, installedGame().variant}}, std::nullopt, QString(), std::nullopt, QStringLiteral("Display")};
+      packages.append(package);
+      names.append(name);
+    }
+    auto* scroll = page.findChild<QScrollArea*>();
+    const int before = scroll->widget()->minimumSizeHint().width();
+    page.setPackages(packages);
+    page.setPluginState(true, names, QString());
+    QVERIFY2(labelTexts(&page).join(QLatin1Char('|')).contains(QStringLiteral("longer name 19")), "the summary names them");
+    QVERIFY(scroll->widget()->minimumSizeHint().width() <= before + 60);
   }
 
   void anInstalledGameWithNoNoteShowsItsRealmOnTheStatusLine()
