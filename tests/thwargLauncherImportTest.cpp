@@ -28,6 +28,19 @@ private slots:
     QCOMPARE(taken.logins[0].password, QString("a,b=c"));
     QCOMPARE(taken.notes.size(), 3);
   }
+
+  void takingOverAgainUpdatesInsteadOfAdding()
+  {
+    SessionProfile kept{"runs", {SessionCopy{"ac", "Coldeve", "mule1", "Edda"}}};
+    kept.isKeptRunning = true;
+    const SessionProfile own{"Mine", {SessionCopy{"ac", "Coldeve", "mule9", QString()}}};
+    const SessionProfile taken{"Runs", {SessionCopy{"ac", "Coldeve", "mule1", "Edda"}, SessionCopy{"ac", "Coldeve", "mule2", QString()}}};
+    const QList<SessionProfile> merged = withTakenProfiles({kept, own}, {taken});
+    QCOMPARE(merged.size(), 2);
+    QCOMPARE(merged[0].copies.size(), 2);
+    QVERIFY(merged[0].isKeptRunning);
+    QCOMPARE(merged[1].copies[0].account, QString("mule9"));
+  }
 };
 
 QTEST_GUILESS_MAIN(ThwargLauncherImportTest)

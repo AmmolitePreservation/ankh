@@ -125,3 +125,18 @@ ThwargLauncherImport readThwargLauncher(const QByteArray& accounts, const QMap<Q
   taken.notes.removeDuplicates();
   return taken;
 }
+
+QList<SessionProfile> withTakenProfiles(const QList<SessionProfile>& profiles, const QList<SessionProfile>& taken)
+{
+  QList<SessionProfile> merged = profiles;
+  for (const SessionProfile& profile : taken) {
+    const auto known = std::find_if(merged.begin(), merged.end(),
+      [&](const SessionProfile& candidate) { return candidate.name.compare(profile.name, Qt::CaseInsensitive) == 0; });
+    if (known == merged.end()) {
+      merged.append(profile);
+    } else {
+      known->copies = profile.copies;
+    }
+  }
+  return merged;
+}

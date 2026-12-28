@@ -28,3 +28,6 @@ QString thwargLauncherFolder();
 // for it.
 ThwargLauncherImport readThwargLauncher(const QByteArray& accounts, const QMap<QString, QByteArray>& profiles, const QString& gameID,
   const QStringList& servers);
+// The player's profiles with those taken over: a profile of the same name gets the copies and keeps what else the player set
+// for it, so taking them over again brings them up to date, and the others stay.
+QList<SessionProfile> withTakenProfiles(const QList<SessionProfile>& profiles, const QList<SessionProfile>& taken);

@@ -57,6 +57,7 @@
 #include <QSvgWidget>
 #include <QSysInfo>
 #include <QVBoxLayout>
+#include <QWinEventNotifier>
 #include <QWindow>
 
 #define NOMINMAX
@@ -323,7 +324,9 @@ MainWindow::MainWindow()
     }
     settings.setValue(QStringLiteral("sessions/limitOverrides"), overridden);
   });
-  connect(sessionsPage, &SessionsPage::importRequested, this, &MainWindow::importThwargLauncher);
+  connect(sessionsPage, &SessionsPage::importRequested, this,
+    [this] { importThwargLauncher(ThwargLauncherReason::button); });
+  listenForImportRequests();
   connect(sessionsPage, &SessionsPage::startRequested, this, &MainWindow::startSessionProfile);
   connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
   connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
@@ -381,7 +384,12 @@ MainWindow::MainWindow()
       QString::fromLatin1(QUrl::toPercentEncoding(gamePage->selectedRealm()))), username);
   });
   communityFeed = new CommunityServerFeed(new QNetworkAccessManager(this), this);
-  connect(communityFeed, &CommunityServerFeed::changed, this, [this] { refreshCommunityChoices(); });
+  connect(communityFeed, &CommunityServerFeed::changed, this, [this] {
+    refreshCommunityChoices();
+    if (sessionsNavigation->isChecked()) {
+      refreshSessionChoices();
+    }
+  });
   connect(gamePage, &GamePage::communityRefreshRequested, this, [this](const Game& game) {
     const CommunityServerSource* source = communityServerSourceFor(game.title, game.variant);
     if (source != nullptr) {
@@ -1089,6 +1097,21 @@ void MainWindow::refreshSessionChoices()
   }
   sessionsPage->setChoices(choices);
   sessionsPage->setImportOffered(thwargLauncherGame() && QDir(thwargLauncherFolder()).exists(QStringLiteral("Accounts.txt")));
+  if (sessionProfiles.isEmpty() && !hasTriedImport) {
+    importThwargLauncher(ThwargLauncherReason::noProfiles);
+  }
+}
+
+// /tf import in a game sets the event.
+void MainWindow::listenForImportRequests()
+{
+  const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, L"Local\\ankhImportThwargLauncher");
+  if (event == nullptr) {
+    fatal(QStringLiteral("Windows could not make the event games ask for an import with: error %1.").arg(GetLastError()));
+  }
+  auto* notifier = new QWinEventNotifier(event, this);
+  connect(notifier, &QWinEventNotifier::activated, this, [this] { importThwargLauncher(ThwargLauncherReason::game); });
+  connect(notifier, &QObject::destroyed, this, [event] { CloseHandle(event); });
 }
 
 std::optional<Game> MainWindow::thwargLauncherGame() const
@@ -1101,10 +1124,15 @@ std::optional<Game> MainWindow::thwargLauncherGame() const
   return std::nullopt;
 }
 
-void MainWindow::importThwargLauncher()
+void MainWindow::importThwargLauncher(ThwargLauncherReason reason)
 {
   const std::optional<Game> game = thwargLauncherGame();
-  if (!game) {
+  const QDir folder(thwargLauncherFolder());
+  if (!game || !folder.exists(QStringLiteral("Accounts.txt"))) {
+    if (reason == ThwargLauncherReason::game) {
+      sessionsPage->setNote(game ? QStringLiteral("ThwargLauncher has no accounts on this computer to import.")
+        : QStringLiteral("Install Asheron's Call for the community servers in Ankh before importing from ThwargLauncher."));
+    }
     return;
   }
   const CommunityServerSource* source = communityServerSourceFor(game->title, game->variant);
@@ -1112,7 +1140,13 @@ void MainWindow::importThwargLauncher()
   for (const CommunityServer& server : parseCommunityServers(communityFeed->document(*source), source->emulator).servers) {
     servers.append(server.name);
   }
-  const QDir folder(thwargLauncherFolder());
+  if (servers.isEmpty()) {
+    if (reason != ThwargLauncherReason::noProfiles) {
+      sessionsPage->setNote(QStringLiteral("The list of community servers has not been fetched yet; import again in a moment."));
+    }
+    return;
+  }
+  hasTriedImport = true;
   const auto contentsOf = [](const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
@@ -1127,7 +1161,11 @@ void MainWindow::importThwargLauncher()
   if (taken.profiles.isEmpty()) {
     const QStringList lines = QStringList{QStringLiteral("ThwargLauncher has no profile with a server and an account ticked that Ankh can start.")}
       + taken.notes;
-    QMessageBox::information(this, title, lines.join(QLatin1Char('\n')));
+    if (reason == ThwargLauncherReason::button) {
+      QMessageBox::information(this, title, lines.join(QLatin1Char('\n')));
+    } else {
+      sessionsPage->setNote(lines.join(QLatin1Char('\n')));
+    }
     return;
   }
   QStringList names;
@@ -1135,28 +1173,25 @@ void MainWindow::importThwargLauncher()
     names.append(QStringLiteral("%1 (%2 %3)").arg(profile.name).arg(profile.copies.size())
       .arg(profile.copies.size() == 1 ? QStringLiteral("copy") : QStringLiteral("copies")));
   }
-  QString text = QStringLiteral("Take over these profiles, and the %1 %2 they sign in with?\n\n%3\n\nThe passwords go into Windows "
+  QString text = QStringLiteral("Take over these profiles, and the %1 %2 they sign in with?\n\n%3\n\nA profile of the same name gets these copies instead of its own. The passwords go into Windows "
     "Credential Manager, for your Windows account only. ThwargLauncher and its files stay as they are.").arg(taken.logins.size())
     .arg(taken.logins.size() == 1 ? QStringLiteral("login") : QStringLiteral("logins"), names.join(QLatin1Char('\n')));
   if (!taken.notes.isEmpty()) {
     text += QStringLiteral("\n\n") + taken.notes.join(QLatin1Char('\n'));
   }
-  if (QMessageBox::question(this, title, text) != QMessageBox::Yes) {
+  if (reason == ThwargLauncherReason::button && QMessageBox::question(this, title, text) != QMessageBox::Yes) {
     return;
   }
   for (const ThwargLauncherImport::Login& login : taken.logins) {
     GameLoginStore(game->title, game->variant, login.server).save(login.account, login.password);
   }
-  QList<SessionProfile> edited = sessionProfiles;
-  for (SessionProfile profile : taken.profiles) {
-    const QString name = profile.name;
-    for (int number = 2; !sessionProfileProblem(profile, edited).isEmpty(); number++) {
-      profile.name = QStringLiteral("%1 %2").arg(name).arg(number);
-    }
-    edited.append(profile);
-  }
-  saveSessionProfiles(edited, edited.last().name);
+  const QString selected = sessionsPage->selectedProfile();
+  saveSessionProfiles(withTakenProfiles(sessionProfiles, taken.profiles), selected.isEmpty() ? taken.profiles.first().name : selected);
   refreshSessionChoices();
+  if (reason != ThwargLauncherReason::button) {
+    sessionsPage->setNote((QStringList{QStringLiteral("Imported from ThwargLauncher: %1. The passwords are in Windows Credential Manager.")
+      .arg(names.join(QStringLiteral(", ")))} + taken.notes).join(QLatin1Char('\n')));
+  }
 }
 
 void MainWindow::refreshSessionStates()

@@ -106,7 +106,11 @@ private:
   void refreshSessionChoices();
   // The installed game ThwargLauncher starts copies of, and its community servers.
   std::optional<Game> thwargLauncherGame() const;
-  void importThwargLauncher();
+  // The button asks first; an import by itself, or asked for from a game, says on the page what it did.
+  enum class ThwargLauncherReason { button, noProfiles, game };
+  void importThwargLauncher(ThwargLauncherReason reason);
+  void listenForImportRequests();
+  bool hasTriedImport = false;
   void refreshSessionStates();
   void startSessionProfile(const QString& profileName);
   struct RunningCopy;
