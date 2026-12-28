@@ -51,6 +51,7 @@ qt_add_executable(ankh WIN32
   src/userMenuButton.cpp
   src/libraryPane.cpp
   src/gamePage.cpp
+  src/pluginRowDelegate.cpp
   src/pluginsPane.cpp
   src/settingsPane.cpp
   src/settingsPage.cpp
@@ -64,8 +65,12 @@ qt_add_executable(ankh WIN32
   src/communityServerFeed.cpp
   src/communityServers.cpp
   src/gameLoginDialog.cpp
+  src/sessionHealing.cpp
+  src/sessionLayout.cpp
+  src/sessionReport.cpp
   src/sessionProcesses.cpp
   src/sessionProfiles.cpp
+  src/thwargLauncherImport.cpp
   src/sessionsPage.cpp
   src/turbineLauncher.cpp
   src/mainWindow.cpp
@@ -156,12 +161,12 @@ target_link_libraries(libraryPaneTest PRIVATE Qt6::Test Qt6::Network Qt6::Widget
 add_test(NAME libraryPane COMMAND libraryPaneTest)
 set_tests_properties(libraryPane PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-qt_add_executable(pluginsPaneTest tests/pluginsPaneTest.cpp src/pluginsPane.cpp src/palette.cpp)
+qt_add_executable(pluginsPaneTest tests/pluginsPaneTest.cpp src/pluginsPane.cpp src/pluginRowDelegate.cpp src/gameCatalog.cpp src/fatal.cpp src/palette.cpp)
 qt_add_resources(pluginsPaneTest pluginsPaneGlyphs PREFIX "/" FILES ${glyphFiles})
 target_include_directories(pluginsPaneTest PRIVATE src)
 target_link_libraries(pluginsPaneTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)
 add_test(NAME pluginsPane COMMAND pluginsPaneTest)
-qt_add_executable(gamePageTest tests/gamePageTest.cpp src/gamePage.cpp src/pluginsPane.cpp src/palette.cpp src/icons.cpp src/gameCatalog.cpp src/fatal.cpp)
+qt_add_executable(gamePageTest tests/gamePageTest.cpp src/gamePage.cpp src/pluginsPane.cpp src/pluginRowDelegate.cpp src/palette.cpp src/icons.cpp src/gameCatalog.cpp src/fatal.cpp)
 qt_add_resources(gamePageTest gamePageGlyphs PREFIX "/" FILES ${glyphFiles})
 target_include_directories(gamePageTest PRIVATE src)
 target_link_libraries(gamePageTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets Qt6::Svg)
@@ -186,14 +191,18 @@ target_include_directories(sessionProcessesTest PRIVATE src)
 target_link_libraries(sessionProcessesTest PRIVATE Qt6::Test Qt6::Widgets ntdll)
 add_dependencies(sessionProcessesTest sessionTarget)
 add_test(NAME sessionProcesses COMMAND sessionProcessesTest)
-qt_add_executable(sessionsPageTest tests/sessionsPageTest.cpp src/sessionsPage.cpp src/sessionProfiles.cpp src/darkTitleBar.cpp src/fatal.cpp)
+qt_add_executable(sessionsPageTest tests/sessionsPageTest.cpp src/sessionsPage.cpp src/sessionProcesses.cpp src/sessionProfiles.cpp src/darkTitleBar.cpp src/fatal.cpp)
 target_include_directories(sessionsPageTest PRIVATE src)
-target_link_libraries(sessionsPageTest PRIVATE Qt6::Test Qt6::Widgets dwmapi)
+target_link_libraries(sessionsPageTest PRIVATE Qt6::Test Qt6::Widgets dwmapi ntdll)
 add_test(NAME sessionsPage COMMAND sessionsPageTest)
 qt_add_executable(sessionProfilesTest tests/sessionProfilesTest.cpp src/sessionProfiles.cpp src/fatal.cpp)
 target_include_directories(sessionProfilesTest PRIVATE src)
 target_link_libraries(sessionProfilesTest PRIVATE Qt6::Test Qt6::Widgets)
 add_test(NAME sessionProfiles COMMAND sessionProfilesTest)
+qt_add_executable(thwargLauncherImportTest tests/thwargLauncherImportTest.cpp src/thwargLauncherImport.cpp src/sessionProfiles.cpp src/communityServers.cpp src/fatal.cpp)
+target_include_directories(thwargLauncherImportTest PRIVATE src)
+target_link_libraries(thwargLauncherImportTest PRIVATE Qt6::Test Qt6::Widgets)
+add_test(NAME thwargLauncherImport COMMAND thwargLauncherImportTest)
 
 qt_add_executable(communityServerFeedTest tests/communityServerFeedTest.cpp src/communityServerFeed.cpp src/communityServers.cpp src/fatal.cpp)
 target_include_directories(communityServerFeedTest PRIVATE src)

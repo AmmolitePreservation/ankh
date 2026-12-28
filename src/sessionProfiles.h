@@ -21,6 +21,12 @@ struct SessionCopy {
 struct SessionProfile {
   QString name;
   QList<SessionCopy> copies;
+  // A copy that crashes or stops answering is started again.
+  bool isKeptRunning = false;
+  // Its games share a screen, the one in front large and the others small beside it.
+  bool isArranged = false;
+  // The screen the small ones go to by its name in Windows (DISPLAY2); empty for beside the large one.
+  QString smallScreen;
 };
 
 // The profiles as Ankh keeps them, a JSON document; an empty document holds none.

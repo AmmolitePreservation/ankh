@@ -11,6 +11,9 @@
 
 int main(int argc, char* argv[])
 {
+  // A dialog asked for its window handle before it is shown (applyDarkTitleBar) would otherwise turn every widget around its
+  // parent into a window of its own, and those the grain overlay then hid, the Sessions page's Start button among them.
+  QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
   QApplication application(argc, argv);
   application.setApplicationName(QStringLiteral("Ankh"));
   application.setOrganizationName(QStringLiteral("AmmolitePreservation"));

@@ -71,6 +71,24 @@ QList<Package> packagesFor(const Game& game, const QList<Package>& packages)
   return attached;
 }
 
+QStringList withNeeded(const QStringList& optionalPluginNames, const QList<Package>& packages)
+{
+  QStringList names = optionalPluginNames;
+  for (int index = 0; index < names.size(); ++index) {
+    for (const Package& package : packages) {
+      if (package.name != names.at(index)) {
+        continue;
+      }
+      for (const Package& other : packages) {
+        if (other.role == QLatin1String("optionalPlugin") && package.needs.contains(other.name) && !names.contains(other.name)) {
+          names.append(other.name);
+        }
+      }
+    }
+  }
+  return names;
+}
+
 QString roleLabel(const QString& role)
 {
   if (role == QLatin1String("client")) {

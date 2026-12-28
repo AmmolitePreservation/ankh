@@ -42,6 +42,92 @@ bool isProcessRunning(qint64 processID)
   return isRunning;
 }
 
+qint64 processInFront()
+{
+  DWORD processID = 0;
+  GetWindowThreadProcessId(GetForegroundWindow(), &processID);
+  return processID;
+}
+
+static QRect rectangleOf(const RECT& area)
+{
+  return QRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+}
+
+static std::optional<MONITORINFOEXW> monitorInformation(HMONITOR monitor)
+{
+  MONITORINFOEXW information{};
+  information.cbSize = sizeof(information);
+  return GetMonitorInfoW(monitor, &information) ? std::optional<MONITORINFOEXW>(information) : std::nullopt;
+}
+
+static QString screenName(const MONITORINFOEXW& information)
+{
+  return QString::fromWCharArray(information.szDevice).section(QLatin1Char('\\'), -1);
+}
+
+static BOOL CALLBACK addScreen(HMONITOR monitor, HDC, LPRECT, LPARAM data)
+{
+  auto& screens = *reinterpret_cast<QList<ScreenArea>*>(data);
+  if (const auto information = monitorInformation(monitor)) {
+    const bool isPrimary = (information->dwFlags & MONITORINFOF_PRIMARY) != 0;
+    screens.insert(isPrimary ? 0 : screens.size(), {screenName(*information), rectangleOf(information->rcMonitor), rectangleOf(information->rcWork)});
+  }
+  return TRUE;
+}
+
+QList<ScreenArea> connectedScreens()
+{
+  QList<ScreenArea> screens;
+  EnumDisplayMonitors(nullptr, nullptr, addScreen, reinterpret_cast<LPARAM>(&screens));
+  return screens;
+}
+
+QString screenOf(qint64 processID)
+{
+  WindowSearch search{static_cast<DWORD>(processID), nullptr};
+  EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
+  const auto information = search.window == nullptr ? std::nullopt : monitorInformation(MonitorFromWindow(search.window, MONITOR_DEFAULTTONEAREST));
+  return information ? screenName(*information) : QString();
+}
+
+bool isProcessAnswering(qint64 processID)
+{
+  WindowSearch search{static_cast<DWORD>(processID), nullptr};
+  EnumWindows(findVisibleWindow, reinterpret_cast<LPARAM>(&search));
+  return search.window == nullptr || !IsHungAppWindow(search.window);
+}
+
+std::shared_ptr<WatchedProcess> WatchedProcess::watch(qint64 processID)
+{
+  HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(processID));
+  return process == nullptr ? nullptr : std::shared_ptr<WatchedProcess>(new WatchedProcess(process));
+}
+
+WatchedProcess::WatchedProcess(void* newHandle)
+  : handle(newHandle)
+{
+}
+
+WatchedProcess::~WatchedProcess()
+{
+  CloseHandle(handle);
+}
+
+bool WatchedProcess::isRunning() const
+{
+  return WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+}
+
+std::optional<quint32> WatchedProcess::exitCode() const
+{
+  DWORD code = 0;
+  if (isRunning() || !GetExitCodeProcess(handle, &code)) {
+    return std::nullopt;
+  }
+  return code;
+}
+
 bool bringProcessToFront(qint64 processID)
 {
   WindowSearch search{static_cast<DWORD>(processID), nullptr};

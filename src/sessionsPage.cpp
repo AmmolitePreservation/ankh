@@ -1,5 +1,7 @@
 #include "sessionsPage.h"
 
+#include "sessionProcesses.h"
+
 #include "darkTitleBar.h"
 
 #include <QApplication>
@@ -189,11 +191,16 @@ SessionsPage::SessionsPage(QWidget* parent)
     newButton(new QPushButton(QStringLiteral("New"), this)),
     renameButton(new QPushButton(QStringLiteral("Rename"), this)),
     deleteButton(new QPushButton(QStringLiteral("Delete"), this)),
+    importButton(new QPushButton(QStringLiteral("Import from ThwargLauncher"), this)),
     copyTable(new QTableWidget(0, 5, this)),
     addButton(new QPushButton(QStringLiteral("Add copy"), this)),
     removeButton(new QPushButton(QStringLiteral("Remove copy"), this)),
     frontButton(new QPushButton(QStringLiteral("Bring to front"), this)),
     secondsApartBox(new QSpinBox(this)),
+    arrangedBox(new QCheckBox(QStringLiteral("Share the screen: one game large, the others small beside it"), this)),
+    smallScreenRow(new QWidget(this)),
+    smallScreenBox(new QComboBox(smallScreenRow)),
+    keptRunningBox(new QCheckBox(QStringLiteral("Start a copy again when it crashes, stops answering or loses its server"), this)),
     startButton(new QPushButton(QStringLiteral("Start"), this)),
     stopButton(new QPushButton(QStringLiteral("Stop all"), this)),
     limitArea(new QWidget(this)),
@@ -221,6 +228,17 @@ SessionsPage::SessionsPage(QWidget* parent)
   secondsApartBox->setAccessibleName(QStringLiteral("Seconds apart"));
   secondsApartBox->setRange(1, 120);
   secondsApartBox->setSuffix(QStringLiteral(" s apart"));
+  arrangedBox->setToolTip(QStringLiteral("Click a small game, or press Ctrl+Alt+Page Down or Page Up, and it trades places with the "
+    "large one. The games go on drawing at full size, so nothing in them changes."));
+  keptRunningBox->setToolTip(QStringLiteral("A copy you close stays closed. A game that has not answered for two minutes is ended "
+    "first. After three times in ten minutes Ankh leaves a copy alone."));
+  smallScreenBox->setAccessibleName(QStringLiteral("Screen of the small games"));
+  auto* smallScreenLayout = new QHBoxLayout(smallScreenRow);
+  smallScreenLayout->setContentsMargins(28, 0, 0, 0);
+  smallScreenLayout->setSpacing(8);
+  smallScreenLayout->addWidget(new QLabel(QStringLiteral("Small ones"), smallScreenRow));
+  smallScreenLayout->addWidget(smallScreenBox);
+  smallScreenLayout->addStretch(1);
   startButton->setObjectName(QStringLiteral("primary"));
   limitLayout->setContentsMargins(0, 0, 0, 0);
   limitLayout->setSpacing(4);
@@ -232,6 +250,8 @@ SessionsPage::SessionsPage(QWidget* parent)
   profileRow->addWidget(newButton);
   profileRow->addWidget(renameButton);
   profileRow->addWidget(deleteButton);
+  profileRow->addWidget(importButton);
+  importButton->hide();
   auto* copyRow = new QHBoxLayout;
   copyRow->setSpacing(8);
   copyRow->addWidget(addButton);
@@ -254,6 +274,9 @@ SessionsPage::SessionsPage(QWidget* parent)
   layout->addWidget(copyTable, 1);
   layout->addLayout(copyRow);
   layout->addWidget(limitArea);
+  layout->addWidget(arrangedBox);
+  layout->addWidget(smallScreenRow);
+  layout->addWidget(keptRunningBox);
   layout->addLayout(startRow);
   layout->addWidget(note);
 
@@ -264,6 +287,7 @@ SessionsPage::SessionsPage(QWidget* parent)
   connect(newButton, &QPushButton::clicked, this, &SessionsPage::newProfile);
   connect(renameButton, &QPushButton::clicked, this, &SessionsPage::renameProfile);
   connect(deleteButton, &QPushButton::clicked, this, &SessionsPage::deleteProfile);
+  connect(importButton, &QPushButton::clicked, this, &SessionsPage::importRequested);
   connect(addButton, &QPushButton::clicked, this, &SessionsPage::addCopy);
   connect(removeButton, &QPushButton::clicked, this, &SessionsPage::removeCopy);
   connect(copyTable, &QTableWidget::itemSelectionChanged, this, &SessionsPage::updateButtons);
@@ -273,6 +297,9 @@ SessionsPage::SessionsPage(QWidget* parent)
   connect(startButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile()); });
   connect(stopButton, &QPushButton::clicked, this, [this] { emit stopAllRequested(selectedProfile()); });
   connect(secondsApartBox, &QSpinBox::valueChanged, this, &SessionsPage::secondsApartChanged);
+  connect(arrangedBox, &QCheckBox::toggled, this, [this](bool isChecked) { emit arrangedChanged(selectedProfile(), isChecked); });
+  connect(smallScreenBox, &QComboBox::activated, this, [this] { emit smallScreenChanged(selectedProfile(), smallScreenBox->currentData().toString()); });
+  connect(keptRunningBox, &QCheckBox::toggled, this, [this](bool isChecked) { emit keptRunningChanged(selectedProfile(), isChecked); });
   updateButtons();
 }
 
@@ -350,6 +377,11 @@ void SessionsPage::setSecondsApart(int seconds)
   secondsApartBox->setValue(seconds);
 }
 
+void SessionsPage::setImportOffered(bool isOffered)
+{
+  importButton->setVisible(isOffered);
+}
+
 QString SessionsPage::selectedProfile() const
 {
   return profileList->currentText();
@@ -400,6 +432,13 @@ void SessionsPage::showSelectedProfile()
 void SessionsPage::updateButtons()
 {
   const bool hasProfile = selectedIndex() >= 0;
+  const QSignalBlocker blocker(keptRunningBox);
+  const QSignalBlocker arrangedBlocker(arrangedBox);
+  arrangedBox->setEnabled(hasProfile);
+  arrangedBox->setChecked(hasProfile && profiles[selectedIndex()].isArranged);
+  showSmallScreens();
+  keptRunningBox->setEnabled(hasProfile);
+  keptRunningBox->setChecked(hasProfile && profiles[selectedIndex()].isKeptRunning);
   const bool hasCopies = hasProfile && !profiles[selectedIndex()].copies.isEmpty();
   const bool hasRow = hasProfile && copyTable->currentRow() >= 0 && !copyTable->selectedItems().isEmpty();
   renameButton->setEnabled(hasProfile);
@@ -409,6 +448,26 @@ void SessionsPage::updateButtons()
   frontButton->setEnabled(hasRow);
   startButton->setEnabled(hasCopies);
   stopButton->setEnabled(hasCopies);
+}
+
+// Asked for only where there is a choice, or where a chosen screen is not connected at the moment.
+void SessionsPage::showSmallScreens()
+{
+  const SessionProfile* const profile = selectedIndex() < 0 ? nullptr : &profiles[selectedIndex()];
+  const QList<ScreenArea> screens = connectedScreens();
+  smallScreenRow->setVisible(profile != nullptr && profile->isArranged && (screens.size() > 1 || !profile->smallScreen.isEmpty()));
+  smallScreenBox->clear();
+  smallScreenBox->addItem(QStringLiteral("Beside the large one"), QString());
+  for (const ScreenArea& screen : screens) {
+    smallScreenBox->addItem(QStringLiteral("On %1 (%2 x %3)").arg(screen.name).arg(screen.whole.width()).arg(screen.whole.height()), screen.name);
+  }
+  if (profile == nullptr) {
+    return;
+  }
+  if (smallScreenBox->findData(profile->smallScreen) < 0) {
+    smallScreenBox->addItem(QStringLiteral("On %1 (not connected)").arg(profile->smallScreen), profile->smallScreen);
+  }
+  smallScreenBox->setCurrentIndex(smallScreenBox->findData(profile->smallScreen));
 }
 
 void SessionsPage::newProfile()

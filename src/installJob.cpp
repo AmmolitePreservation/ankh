@@ -263,10 +263,11 @@ int InstallPlan::fileCount() const
 }
 
 std::optional<InstallPlan> planInstall(const Game& game, const QList<Package>& packages, const QString& parentFolder,
-  QString& problem, const QStringList& optionalPluginNames)
+  QString& problem, const QStringList& chosenPluginNames)
 {
   problem.clear();
   const QList<Package> attached = packagesFor(game, packages);
+  const QStringList optionalPluginNames = withNeeded(chosenPluginNames, attached);
   const Package* client = clientOf(attached);
   if (client == nullptr) {
     problem = QStringLiteral("No client is published for %1 %2 yet.").arg(game.title, game.edition);
@@ -331,10 +332,11 @@ std::optional<InstallPlan> planAttach(const Game& game, const QList<Package>& pa
 }
 
 std::optional<InstallPlan> planPluginChange(const Game& game, const QList<Package>& packages, const Receipt& receipt,
-  const QStringList& optionalPluginNames, QString& problem)
+  const QStringList& chosenPluginNames, QString& problem)
 {
   problem.clear();
   const QList<Package> attached = packagesFor(game, packages);
+  const QStringList optionalPluginNames = withNeeded(chosenPluginNames, attached);
   const Package* client = clientOf(attached);
   if (receipt.isAttached() != game.isAttached
       || (!game.isAttached && (client == nullptr || client->name != receipt.client.name))) {

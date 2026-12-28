@@ -55,8 +55,13 @@ QPushButton[settingsNavigation="true"]:checked { background: @border@; }
 QListView { background: transparent; border: none; outline: none; }
 QListWidget#pluginList::item { padding: 8px 10px; border-radius: 4px; }
 QListWidget#pluginList::item:selected { background: @border@; }
-QListWidget#pluginList::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
+QListWidget#pluginList::indicator { width: 20px; height: 20px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
 QListWidget#pluginList::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }
+QListWidget#pluginList::indicator:indeterminate { background: @accent@; border-color: @accent@; image: url(:/glyphs/dash.svg); }
+QListWidget#pluginList::indicator:disabled { background: @secondary@; border-color: @secondary@; }
+QCheckBox#allPlugins { font-weight: 700; margin-left: 13px; spacing: 15px; }
+QCheckBox#allPlugins::indicator { width: 20px; height: 20px; }
+QCheckBox#allPlugins::indicator:indeterminate { background: @accent@; border-color: @accent@; image: url(:/glyphs/dash.svg); }
 QCheckBox { spacing: 10px; }
 QCheckBox::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
 QCheckBox::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }
@@ -71,6 +76,10 @@ QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
 QScrollBar::handle:vertical { background: @border@; border-radius: 4px; min-height: 32px; margin: 2px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 12px; margin: 0; }
+QScrollBar::handle:horizontal { background: @border@; border-radius: 4px; min-width: 32px; margin: 2px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
 QProgressBar { background: @raised@; border: 1px solid @border@; border-radius: 4px; min-height: 12px; max-height: 12px; }
 QProgressBar::chunk { background: @accent@; border-radius: 3px; }
 QToolTip { background: @raised@; color: @text@; border: 1px solid @border@; padding: 4px 8px; }

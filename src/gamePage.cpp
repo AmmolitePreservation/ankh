@@ -202,8 +202,8 @@ GamePage::GamePage(QWidget* parent)
   pluginsRow->addWidget(optionalPluginsIcon);
   pluginsRow->addWidget(makeLabel(QStringLiteral("Optional plugins"), nullptr, installedSection));
   optionalPluginsSummary->setParent(installedSection);
-  pluginsRow->addWidget(optionalPluginsSummary);
-  pluginsRow->addStretch(1);
+  optionalPluginsSummary->setWordWrap(true);
+  pluginsRow->addWidget(optionalPluginsSummary, 1);
   pluginsRow->addWidget(pluginsLink);
 
   auto* installedLayout = new QVBoxLayout(installedSection);
@@ -233,6 +233,7 @@ GamePage::GamePage(QWidget* parent)
 
   auto* playScroll = new QScrollArea(this);
   playScroll->setWidgetResizable(true);
+  playScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   playScroll->setWidget(playContent);
   playScroll->setFrameShape(QFrame::NoFrame);
 

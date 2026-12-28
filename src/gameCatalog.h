@@ -48,5 +48,7 @@ QUrl steamStartUrl(const Game& game);
 // Where the game's client asks the site for the player's account in that world.
 QUrl credentialUrl(const QUrl& siteUrl, const Game& game);
 QList<Package> packagesFor(const Game& game, const QList<Package>& packages);
+// The optional plugins named and the optional ones they do nothing without, those these need included.
+QStringList withNeeded(const QStringList& optionalPluginNames, const QList<Package>& packages);
 QString roleLabel(const QString& role);
 void paintGameIcon(QPainter& painter, const QRect& area, const QString& initials, const QColor& tint);
