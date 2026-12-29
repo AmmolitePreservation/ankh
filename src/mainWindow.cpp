@@ -1909,7 +1909,7 @@ void MainWindow::runPlan(const Game& game, const InstallPlan& startingPlan)
       }
       note += QStringLiteral(", kept as you had them: %1").arg(named.join(QStringLiteral(", ")));
     }
-    finishInstall(note);
+    finishInstall(note + QLatin1Char('.'));
   });
   connect(installJob, &InstallJob::failed, this, &MainWindow::finishInstall);
   connect(installJob, &InstallJob::cancelled, this, [this] {
