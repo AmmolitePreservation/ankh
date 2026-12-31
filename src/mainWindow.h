@@ -112,7 +112,7 @@ private:
   void listenForImportRequests();
   bool hasTriedImport = false;
   void refreshSessionStates();
-  void startSessionProfile(const QString& profileName);
+  void startSessionProfile(const QString& profileName, bool isOnlyTicked);
   struct RunningCopy;
   void startSessionCopy(int startID);
   void healSessions();

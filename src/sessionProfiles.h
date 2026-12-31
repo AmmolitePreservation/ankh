@@ -16,6 +16,8 @@ struct SessionCopy {
   QString server;
   QString account;
   QString character;
+  // Among the copies the player starts together with Start ticked.
+  bool isTicked = false;
 };
 
 struct SessionProfile {
@@ -41,9 +43,9 @@ struct SessionStartPlan {
   QList<int> heldByLimit;
 };
 
-// Which of a profile's copies start, in the profile's order: those not running, except where a server's client limit,
+// Which of a profile's copies start, in the profile's order: those not left out, as a running one is, except where a server's client limit,
 // counting the copies already running there, leaves no room and the player has not overridden that server's limit.
-SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<bool>& isRunning, const QMap<QString, int>& runningPerServer,
+SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<bool>& isLeftOut, const QMap<QString, int>& runningPerServer,
   const QMap<QString, int>& clientLimits, const QStringList& overriddenServers);
 
 // The games a plan would run more than one copy of at once, counting the copies already running, among the games that

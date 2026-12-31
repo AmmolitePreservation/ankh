@@ -22,11 +22,12 @@ class SessionProfilesTest : public QObject {
 private slots:
   void profilesSurviveWritingAndReading()
   {
-    const QList<SessionProfile> written = {
+    QList<SessionProfile> written = {
       profileOf(QStringLiteral("Leveling crew"), {copyOf(QStringLiteral("Pyreal"), QString(), QStringLiteral("Roster Liss")),
         copyOf(QStringLiteral("Drunkenfell"), QStringLiteral("tankmain"))}),
       profileOf(QStringLiteral("Empty"), {}),
     };
+    written[0].copies[1].isTicked = true;
     QString problem;
     const std::optional<QList<SessionProfile>> read = readSessionProfiles(writeSessionProfiles(written), problem);
     QVERIFY2(read.has_value(), qPrintable(problem));
@@ -37,6 +38,8 @@ private slots:
     QCOMPARE(read->at(0).copies[0].character, QStringLiteral("Roster Liss"));
     QCOMPARE(read->at(0).copies[1].server, QStringLiteral("Drunkenfell"));
     QCOMPARE(read->at(0).copies[1].account, QStringLiteral("tankmain"));
+    QCOMPARE(read->at(0).copies[0].isTicked, false);
+    QCOMPARE(read->at(0).copies[1].isTicked, true);
     QCOMPARE(read->at(1).copies.size(), 0);
   }
 
