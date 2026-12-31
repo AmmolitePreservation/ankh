@@ -62,6 +62,7 @@ std::optional<QList<SessionProfile>> readSessionProfiles(const QByteArray& docum
         }
         *destination = *text;
       }
+      copy.isTicked = copyObject.value(QLatin1String("isTicked")).toBool(false);
       profile.copies.append(copy);
     }
     const QString profileProblem = sessionProfileProblem(profile, profiles);
@@ -81,7 +82,8 @@ QByteArray writeSessionProfiles(const QList<SessionProfile>& profiles)
     QJsonArray copyArray;
     for (const SessionCopy& copy : profile.copies) {
       copyArray.append(QJsonObject{{QStringLiteral("game"), copy.gameID}, {QStringLiteral("server"), copy.server},
-        {QStringLiteral("account"), copy.account}, {QStringLiteral("character"), copy.character}});
+        {QStringLiteral("account"), copy.account}, {QStringLiteral("character"), copy.character},
+        {QStringLiteral("isTicked"), copy.isTicked}});
     }
     profileArray.append(QJsonObject{{QStringLiteral("name"), profile.name}, {QStringLiteral("copies"), copyArray},
       {QStringLiteral("isKeptRunning"), profile.isKeptRunning}, {QStringLiteral("isArranged"), profile.isArranged},
@@ -121,17 +123,17 @@ QString sessionProfileProblem(const SessionProfile& profile, const QList<Session
   return QString();
 }
 
-SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<bool>& isRunning, const QMap<QString, int>& runningPerServer,
+SessionStartPlan planSessionStart(const SessionProfile& profile, const QList<bool>& isLeftOut, const QMap<QString, int>& runningPerServer,
   const QMap<QString, int>& clientLimits, const QStringList& overriddenServers)
 {
-  if (isRunning.size() != profile.copies.size()) {
-    fatal(QStringLiteral("The running state of profile %1 has %2 entries for %3 copies.").arg(profile.name).arg(isRunning.size())
+  if (isLeftOut.size() != profile.copies.size()) {
+    fatal(QStringLiteral("The left out copies of profile %1 have %2 entries for %3 copies.").arg(profile.name).arg(isLeftOut.size())
       .arg(profile.copies.size()));
   }
   SessionStartPlan plan;
   QMap<QString, int> counted = runningPerServer;
   for (int index = 0; index < profile.copies.size(); index++) {
-    if (isRunning[index]) {
+    if (isLeftOut[index]) {
       continue;
     }
     const QString& server = profile.copies[index].server;

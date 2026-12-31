@@ -65,6 +65,11 @@ QCheckBox#allPlugins::indicator:indeterminate { background: @accent@; border-col
 QCheckBox { spacing: 10px; }
 QCheckBox::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
 QCheckBox::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }
+QTableView { background: @raised@; border: 1px solid @border@; border-radius: 4px; gridline-color: @border@; selection-background-color: @border@; selection-color: @text@; outline: none; }
+QTableView::indicator { width: 18px; height: 18px; border: 1px solid @secondary@; border-radius: 3px; background: @raised@; }
+QTableView::indicator:checked { background: @accent@; border-color: @accent@; image: url(:/glyphs/check.svg); }
+QHeaderView { background: @raised@; border: none; }
+QHeaderView::section { background: @raised@; color: @secondary@; border: none; border-bottom: 1px solid @border@; padding: 6px; font-weight: 600; }
 QFrame#helpBox { background: @raised@; border: 1px solid @border@; border-radius: 6px; }
 QTabBar { background: transparent; }
 QTabBar::tab { background: transparent; border: none; border-bottom: 3px solid transparent; padding: 10px 24px; font-size: 19px; color: @text@; }

@@ -50,7 +50,8 @@ public:
 signals:
   void profilesEdited(const QList<SessionProfile>& profiles, const QString& selected);
   void profileSelected(const QString& name);
-  void startRequested(const QString& profileName);
+  void startRequested(const QString& profileName, bool isOnlyTicked);
+  void copyTicked(const QString& profileName, int copyIndex, bool isTicked);
   void stopAllRequested(const QString& profileName);
   void bringToFrontRequested(const QString& profileName, int copyIndex);
   void limitOverrideChanged(const QString& server, bool isOverridden);
@@ -67,6 +68,7 @@ private:
   void deleteProfile();
   void addCopy();
   void removeCopy();
+  void takeTick(int row);
   void updateButtons();
   void showSmallScreens();
   int selectedIndex() const;
@@ -91,6 +93,7 @@ private:
   QWidget* smallScreenRow;
   QComboBox* smallScreenBox;
   QCheckBox* keptRunningBox;
+  QPushButton* startTickedButton;
   QPushButton* startButton;
   QPushButton* stopButton;
   QWidget* limitArea;

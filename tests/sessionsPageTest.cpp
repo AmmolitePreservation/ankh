@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPointer>
+#include <QPushButton>
 #include <QTableWidget>
 #include <QStyleOptionViewItem>
 #include <QTextLayout>
@@ -95,6 +96,45 @@ private slots:
     QCOMPARE(table->item(0, 2)->text(), login);
     QVERIFY(QFontMetrics(table->font()).horizontalAdvance(login) > table->columnWidth(2));
     QVERIFY(table->itemDelegate()->sizeHint(option, table->model()->index(0, 2)).height() > 2 * lineHeight);
+  }
+
+  void tickedCopiesAreCountedToldAndKept()
+  {
+    SessionsPage page;
+    page.setChoices({asheronsCall()});
+    page.setProfiles({SessionProfile{QStringLiteral("Crew"), {SessionCopy{QStringLiteral("world9"), QStringLiteral("Pyreal"), QString(), QString()},
+      SessionCopy{QStringLiteral("world9"), QStringLiteral("Coldeve"), QStringLiteral("tank"), QStringLiteral("Brakk")}}}}, QStringLiteral("Crew"));
+    QPushButton* startTicked = nullptr;
+    for (QPushButton* button : page.findChildren<QPushButton*>()) {
+      if (button->text() == QStringLiteral("Start ticked")) {
+        startTicked = button;
+      }
+    }
+    QVERIFY(startTicked != nullptr);
+    QVERIFY(!startTicked->isEnabled());
+    QSignalSpy ticks(&page, &SessionsPage::copyTicked);
+    QSignalSpy starts(&page, &SessionsPage::startRequested);
+    auto* table = page.findChild<QTableWidget*>();
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    QStyleOptionViewItem option;
+    option.initFrom(table);
+    option.rect = table->visualItemRect(table->item(1, 0));
+    option.features = QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay;
+    option.text = table->item(1, 0)->text();
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+      table->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, table).center());
+    QCOMPARE(ticks.size(), 1);
+    QCOMPARE(ticks[0], (QVariantList{QStringLiteral("Crew"), 1, true}));
+    QCOMPARE(startTicked->text(), QStringLiteral("Start 1 ticked"));
+    startTicked->click();
+    QCOMPARE(starts.size(), 1);
+    QCOMPARE(starts[0], (QVariantList{QStringLiteral("Crew"), true}));
+    page.setChoices({asheronsCall()});
+    page.setCopyStatuses({QStringLiteral("Not running"), QStringLiteral("Waiting to start")});
+    QCOMPARE(table->item(0, 0)->checkState(), Qt::Unchecked);
+    QCOMPARE(table->item(1, 0)->checkState(), Qt::Checked);
+    QCOMPARE(ticks.size(), 1);
   }
 
   void theNudgeShowsOnlyWhileTheLimitIsOverridden()

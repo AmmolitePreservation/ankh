@@ -24,6 +24,7 @@
 #include <QTextLayout>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -62,7 +63,7 @@ public:
     item.text.clear();
     const QWidget* widget = item.widget;
     (widget != nullptr ? widget->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &item, painter, widget);
-    const QRectF area = QRectF(item.rect).adjusted(cellMargin, cellMargin, -cellMargin, -cellMargin);
+    const QRectF area = textArea(item);
     QTextLayout layout(text, item.font);
     const qreal height = layOutWrapped(layout, area.width());
     painter->save();
@@ -74,12 +75,26 @@ public:
   QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
   {
     const int width = table->columnWidth(index.column());
-    QTextLayout layout(index.data(Qt::DisplayRole).toString(), option.font);
-    const qreal height = layOutWrapped(layout, width - 2 * cellMargin);
+    QStyleOptionViewItem item = option;
+    initStyleOption(&item, index);
+    item.widget = table;
+    item.rect = QRect(0, 0, width, table->rowHeight(index.row()));
+    QTextLayout layout(item.text, option.font);
+    const qreal height = layOutWrapped(layout, textArea(item).width());
     return QSize(width, int(std::ceil(height)) + 2 * cellMargin);
   }
 
 private:
+  static QRectF textArea(const QStyleOptionViewItem& item)
+  {
+    QRectF area = QRectF(item.rect).adjusted(cellMargin, cellMargin, -cellMargin, -cellMargin);
+    if (item.features & QStyleOptionViewItem::HasCheckIndicator) {
+      const QStyle* style = item.widget != nullptr ? item.widget->style() : QApplication::style();
+      area.setLeft(style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &item, item.widget).right() + 1 + cellMargin);
+    }
+    return area;
+  }
+
   QTableWidget* table;
 };
 
@@ -201,7 +216,8 @@ SessionsPage::SessionsPage(QWidget* parent)
     smallScreenRow(new QWidget(this)),
     smallScreenBox(new QComboBox(smallScreenRow)),
     keptRunningBox(new QCheckBox(QStringLiteral("Start a copy again when it crashes, stops answering or loses its server"), this)),
-    startButton(new QPushButton(QStringLiteral("Start"), this)),
+    startTickedButton(new QPushButton(QStringLiteral("Start ticked"), this)),
+    startButton(new QPushButton(QStringLiteral("Start all"), this)),
     stopButton(new QPushButton(QStringLiteral("Stop all"), this)),
     limitArea(new QWidget(this)),
     limitLayout(new QVBoxLayout(limitArea)),
@@ -209,7 +225,7 @@ SessionsPage::SessionsPage(QWidget* parent)
 {
   auto* heading = makeLabel(QStringLiteral("Sessions"), "heading", this);
   auto* explanation = makeLabel(QStringLiteral("A profile is a set of copies of your installed games that start together, each on "
-    "its own server with its own login, and if the game can, straight into the world as a character."), "secondary", this);
+    "its own server with its own login, and if the game can, straight into the world as a character. Tick some of them to start only those."), "secondary", this);
   profileList->setAccessibleName(QStringLiteral("Profile"));
   newButton->setAccessibleName(QStringLiteral("New profile"));
   renameButton->setAccessibleName(QStringLiteral("Rename profile"));
@@ -264,6 +280,7 @@ SessionsPage::SessionsPage(QWidget* parent)
   startRow->addWidget(secondsApartBox);
   startRow->addStretch(1);
   startRow->addWidget(stopButton);
+  startRow->addWidget(startTickedButton);
   startRow->addWidget(startButton);
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(28, 20, 28, 20);
@@ -294,7 +311,13 @@ SessionsPage::SessionsPage(QWidget* parent)
   connect(frontButton, &QPushButton::clicked, this, [this] {
     emit bringToFrontRequested(selectedProfile(), copyTable->currentRow());
   });
-  connect(startButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile()); });
+  connect(startButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile(), false); });
+  connect(startTickedButton, &QPushButton::clicked, this, [this] { emit startRequested(selectedProfile(), true); });
+  connect(copyTable, &QTableWidget::cellChanged, this, [this](int row, int column) {
+    if (column == 0) {
+      takeTick(row);
+    }
+  });
   connect(stopButton, &QPushButton::clicked, this, [this] { emit stopAllRequested(selectedProfile()); });
   connect(secondsApartBox, &QSpinBox::valueChanged, this, &SessionsPage::secondsApartChanged);
   connect(arrangedBox, &QCheckBox::toggled, this, [this](bool isChecked) { emit arrangedChanged(selectedProfile(), isChecked); });
@@ -409,6 +432,7 @@ QString SessionsPage::copyGameLabel(const SessionCopy& copy) const
 
 void SessionsPage::showSelectedProfile()
 {
+  const QSignalBlocker tableBlocker(copyTable);
   copyTable->setRowCount(0);
   const int index = selectedIndex();
   if (index >= 0) {
@@ -422,11 +446,27 @@ void SessionsPage::showSelectedProfile()
       for (int column = 0; column < cells.size(); column++) {
         auto* cell = new QTableWidgetItem(cells[column]);
         cell->setToolTip(cells[column]);
+        if (column == 0) {
+          cell->setCheckState(copy.isTicked ? Qt::Checked : Qt::Unchecked);
+        }
         copyTable->setItem(row, column, cell);
       }
     }
   }
   updateButtons();
+}
+
+// The table is not rebuilt here: the item whose change this is would be deleted under it.
+void SessionsPage::takeTick(int row)
+{
+  SessionCopy& copy = profiles[selectedIndex()].copies[row];
+  const bool isTicked = copyTable->item(row, 0)->checkState() == Qt::Checked;
+  if (copy.isTicked == isTicked) {
+    return;
+  }
+  copy.isTicked = isTicked;
+  updateButtons();
+  emit copyTicked(selectedProfile(), row, isTicked);
 }
 
 void SessionsPage::updateButtons()
@@ -446,6 +486,10 @@ void SessionsPage::updateButtons()
   addButton->setEnabled(hasProfile);
   removeButton->setEnabled(hasRow);
   frontButton->setEnabled(hasRow);
+  const qsizetype tickedCount = !hasProfile ? 0 : std::count_if(profiles[selectedIndex()].copies.begin(), profiles[selectedIndex()].copies.end(),
+    [](const SessionCopy& copy) { return copy.isTicked; });
+  startTickedButton->setText(tickedCount == 0 ? QStringLiteral("Start ticked") : QStringLiteral("Start %1 ticked").arg(tickedCount));
+  startTickedButton->setEnabled(tickedCount > 0);
   startButton->setEnabled(hasCopies);
   stopButton->setEnabled(hasCopies);
 }

@@ -327,6 +327,14 @@ MainWindow::MainWindow()
   connect(sessionsPage, &SessionsPage::importRequested, this,
     [this] { importThwargLauncher(ThwargLauncherReason::button); });
   listenForImportRequests();
+  connect(sessionsPage, &SessionsPage::copyTicked, this, [this](const QString& profileName, int copyIndex, bool isTicked) {
+    for (SessionProfile& profile : sessionProfiles) {
+      if (profile.name == profileName) {
+        profile.copies[copyIndex].isTicked = isTicked;
+      }
+    }
+    settings.setValue(QStringLiteral("sessions/profiles"), writeSessionProfiles(sessionProfiles));
+  });
   connect(sessionsPage, &SessionsPage::startRequested, this, &MainWindow::startSessionProfile);
   connect(sessionsPage, &SessionsPage::stopAllRequested, this, &MainWindow::stopSessionProfile);
   connect(sessionsPage, &SessionsPage::bringToFrontRequested, this, &MainWindow::bringSessionCopyToFront);
@@ -1248,7 +1256,7 @@ void MainWindow::refreshSessionStates()
   sessionsPage->setLimits(limits, settings.value(QStringLiteral("sessions/limitOverrides")).toStringList());
 }
 
-void MainWindow::startSessionProfile(const QString& profileName)
+void MainWindow::startSessionProfile(const QString& profileName, bool isOnlyTicked)
 {
   const auto profile = std::find_if(sessionProfiles.begin(), sessionProfiles.end(),
     [&](const SessionProfile& candidate) { return candidate.name == profileName; });
@@ -1259,7 +1267,7 @@ void MainWindow::startSessionProfile(const QString& profileName)
     return running.processID == 0 ? !running.state.startsWith(QLatin1String("Starting")) && !running.state.startsWith(QLatin1String("Waiting"))
       : !isProcessRunning(running.processID);
   }), runningCopies.end());
-  QList<bool> isRunning;
+  QList<bool> isLeftOut;
   QList<bool> isClaimed(runningCopies.size(), false);
   QMap<QString, int> runningPerServer;
   for (const RunningCopy& running : runningCopies) {
@@ -1295,7 +1303,7 @@ void MainWindow::startSessionProfile(const QString& profileName)
         break;
       }
     }
-    isRunning.append(isCopyRunning);
+    isLeftOut.append(isCopyRunning || (isOnlyTicked && !copy.isTicked));
   }
   QMap<QString, int> limits;
   for (const Game& game : installedMuseumGames()) {
@@ -1304,7 +1312,7 @@ void MainWindow::startSessionProfile(const QString& profileName)
       limits.insert(limit.key(), limit.value());
     }
   }
-  const SessionStartPlan plan = planSessionStart(*profile, isRunning, runningPerServer, limits,
+  const SessionStartPlan plan = planSessionStart(*profile, isLeftOut, runningPerServer, limits,
     settings.value(QStringLiteral("sessions/limitOverrides")).toStringList());
   QStringList singleCopyGames;
   QMap<QString, QString> multiboxHints;
@@ -1343,7 +1351,8 @@ void MainWindow::startSessionProfile(const QString& profileName)
     startQueue.append(startID);
   }
   advanceStartQueue();
-  sessionsPage->setNote(plan.starting.isEmpty() ? QStringLiteral("Every copy of %1 is already running or held back.").arg(profile->name)
+  sessionsPage->setNote(plan.starting.isEmpty() ? (isOnlyTicked ? QStringLiteral("Every ticked copy of %1 is already running or held back.")
+    : QStringLiteral("Every copy of %1 is already running or held back.")).arg(profile->name)
     : QStringLiteral("Starting %1 of %2's copies, at least %3 seconds apart, each once the one before is signed in.").arg(plan.starting.size())
       .arg(profile->name).arg(secondsApart));
   refreshSessionStates();
@@ -1909,7 +1918,7 @@ void MainWindow::runPlan(const Game& game, const InstallPlan& startingPlan)
       }
       note += QStringLiteral(", kept as you had them: %1").arg(named.join(QStringLiteral(", ")));
     }
-    finishInstall(note);
+    finishInstall(note + QLatin1Char('.'));
   });
   connect(installJob, &InstallJob::failed, this, &MainWindow::finishInstall);
   connect(installJob, &InstallJob::cancelled, this, [this] {
